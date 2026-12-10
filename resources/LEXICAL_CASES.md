@@ -22,7 +22,7 @@ The `json` block has these fields. Only `statements` is always present; a field 
 | `given` | Statements that set the variables the case reads before it runs; omal does not read them |
 | `probeFunctions` | Names the case calls as functions; the probe defines each to record its calls, as it does `func` |
 | `observed` | What running the case in MATLAB did: the calls to `func` and the names in `probeFunctions`, the command window output with each variable display on one line and without blank lines, the variables the case bound or changed with their values as MATLAB text, and the identifier of the error that stopped it |
-| `lineEnding` | `CRLF` when every line break of the source is CR LF; the source is shown with plain line breaks |
+| `lineEnding` | The code units of every line break of the source: `CRLF`, `LFCR`, `CR`, `VT`, or `FF`; the source is shown with plain line breaks |
 
 ## Checking the cases in MATLAB
 
@@ -155,6 +155,111 @@ func x
 ```json
 "statements": ["y = 1 +  2"],
 "observed": {"variables": {"y": "3"}}
+```
+
+### Line endings
+
+MATLAB ends a line at LF, CR, VT, or FF, and reads CR LF and LF CR each as one line ending. Every ending closes comments, continuations, rows, and command arguments as LF does, and delimits the lines of block comments.
+
+#### crBlockComment
+
+```matlab
+%{
+func x
+%}
+func after
+```
+
+```json
+"statements": ["func after"],
+"lineEnding": "CR",
+"observed": {"calls": ["func('after')"]}
+```
+
+#### crEndsCommentAndCommand
+
+```matlab
+func a % c
+func b
+```
+
+```json
+"statements": ["func a", "func b"],
+"commands": [true, true],
+"lineEnding": "CR",
+"observed": {"calls": ["func('a')", "func('b')"]}
+```
+
+#### lfcrBlockComment
+
+LF CR is one line ending, so the line after it starts with `%{`.
+
+```matlab
+%{
+func x
+%}
+func after
+```
+
+```json
+"statements": ["func after"],
+"lineEnding": "LFCR",
+"observed": {"calls": ["func('after')"]}
+```
+
+#### vtEndsCommentAndCommand
+
+```matlab
+func a % c
+func b
+```
+
+```json
+"statements": ["func a", "func b"],
+"commands": [true, true],
+"lineEnding": "VT",
+"observed": {"calls": ["func('a')", "func('b')"]}
+```
+
+#### vtEndsContinuation
+
+```matlab
+func(1 + ... c
+2)
+```
+
+```json
+"statements": ["func(1 +  2)"],
+"lineEnding": "VT",
+"observed": {"calls": ["func(3)"]}
+```
+
+#### ffBlockComment
+
+```matlab
+%{
+func x
+%}
+func after
+```
+
+```json
+"statements": ["func after"],
+"lineEnding": "FF",
+"observed": {"calls": ["func('after')"]}
+```
+
+#### ffBreaksRow
+
+```matlab
+func([1
+2])
+```
+
+```json
+"statements": ["func([12])"],
+"lineEnding": "FF",
+"observed": {"calls": ["func([1;2])"]}
 ```
 
 ### Command arguments across lines
@@ -1223,6 +1328,50 @@ a = 1; if a(end'), marker = 7; end
 "observed": {"variables": {"a": "1", "marker": "7"}}
 ```
 
+### Anonymous functions
+
+The parameter list of an anonymous function is not an operand: a quote right after it opens text, and in a control header the body of the function follows it.
+
+#### quoteAfterParametersOpensText
+
+```matlab
+f = @()'a;b'; func(f())
+```
+
+```json
+"statements": ["f = @()'a;b'", "func(f())"],
+"commands": [false, false],
+"observed": {"calls": ["func('a;b')"], "variables": {"f": "@()'a;b'"}}
+```
+
+#### quoteAfterSpacedParameters
+
+White space between `@` and the parameter list keeps it a parameter list.
+
+```matlab
+f = @ (x)'a;b'; func(f(1))
+```
+
+```json
+"statements": ["f = @ (x)'a;b'", "func(f(1))"],
+"commands": [false, false],
+"observed": {"calls": ["func('a;b')"], "variables": {"f": "@(x)'a;b'"}}
+```
+
+#### functionBodyInHeader
+
+A number after the parameter list is the body of the function, not the body of the loop.
+
+```matlab
+for f = @()42, func(f()); end
+```
+
+```json
+"statements": ["for f = @()42", "func(f())", "end"],
+"commands": [false, false, false],
+"observed": {"calls": ["func(42)"], "variables": {"f": "@()42"}}
+```
+
 ### Bodies attached to their header
 
 A body may start without white space; it is then attached and reads no command syntax, but keywords as usual.
@@ -1434,6 +1583,21 @@ g = @()[1 ...
 "observed": {"variables": {"f": "@()[1. ,2]", "g": "@()[1,2]"}}
 ```
 
+#### continuationAfterExponent
+
+An exponent takes no decimal point, so three dots after its digits are a continuation, also after an exponent sign.
+
+```matlab
+f = @()[1e+2...
+2];
+```
+
+```json
+"statements": ["f = @()[1e+2 2]"],
+"terminated": [true],
+"observed": {"variables": {"f": "@()[1e+2,2]"}}
+```
+
 ## Tokens
 
 Each case in this section is one statement. Its `json` block gives the kinds of its tokens, as `SourceStatement.tokens` returns them, or the text of each command argument.
@@ -1612,6 +1776,45 @@ y = 2./[1 4];
 ```json
 "tokens": ["identifier", "=", "number", "./", "[", "number", "number", "]"],
 "observed": {"variables": {"y": "[2 0.5]"}}
+```
+
+### Integer literals
+
+A hexadecimal or binary literal keeps its type suffix in either case. Without the suffix each literal would be `uint8`, which saturates at 255 and 0.
+
+#### uppercaseIntegerSuffix
+
+```matlab
+y = 0xFFU16 * 0xFFU16;
+```
+
+```json
+"tokens": ["identifier", "=", "number", "*", "number"],
+"observed": {"variables": {"y": "65025"}}
+```
+
+#### signedUppercaseSuffix
+
+```matlab
+y = 0b1S8 - 2;
+```
+
+```json
+"tokens": ["identifier", "=", "number", "-", "number"],
+"observed": {"variables": {"y": "-1"}}
+```
+
+### Quotes after an anonymous function's parameters
+
+#### textAfterParameters
+
+```matlab
+y = @()'it''s';
+```
+
+```json
+"tokens": ["identifier", "=", "@", "(", ")", "characters"],
+"observed": {"variables": {"y": "@()'it''s'"}}
 ```
 
 ### Comments and continuations inside brackets

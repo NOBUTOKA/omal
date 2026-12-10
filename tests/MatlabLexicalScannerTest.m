@@ -96,6 +96,18 @@ classdef MatlabLexicalScannerTest < matlab.unittest.TestCase
             testCase.verifyEqual(scanner("(]").Partner, [0 0]);
             testCase.verifyEqual(scanner("{f(x])}").Partner, zeros(1, 7));
         end
+
+        % Guarantee: tokenizeText reads text with leading white space or any MATLAB line ending as splitStatements reads the same code.
+        % Failure mode: a keyword after leading white space is taken for an operand, so its quote becomes a transpose and the text runs on, or a line ending other than LF inside brackets is not read as exactly one row break.
+        function tokenizerReadsTextAsStatements(testCase)
+            % tokenizerReadsTextAsStatements Check a keyword after leading white space and row breaks at each line ending.
+            scanner = @omal.MatlabLexicalScanner.tokenizeText;
+            testCase.verifyEqual(scanner("  if'('; v = 2; end").Kind, ...
+                ["identifier", "characters", ";", "identifier", "=", "number", ";", "identifier"]);
+            for ending = {char(13), [char(10) char(13)], [char(13) char(10)], char(11), char(12)}
+                testCase.verifyEqual(scanner("[1" + ending{1} + "2]").Kind, ["[", "number", "newline", "number", "]"]);
+            end
+        end
     end
 end
 

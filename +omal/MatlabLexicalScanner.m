@@ -56,8 +56,10 @@ classdef MatlabLexicalScanner
                 statements (1, :) omal.SourceStatement
             end
 
-            % Work with code units so every reported offset maps to the source.
-            text = char(source);
+            % Work with code units so every reported offset maps to the source. Line endings
+            % are read as LF or CR LF; statement text keeps the source's code units.
+            original = char(source);
+            text = omal.MatlabLexicalScanner.lineBreaks(original);
             statements = omal.SourceStatement.empty;
             [opens, closes] = omal.MatlabLexicalScanner.blockCommentLines(text);
             classes = omal.MatlabLexicalScanner.characterClasses(text);
@@ -98,6 +100,8 @@ classdef MatlabLexicalScanner
 
                 % Trim the statement text; it starts at code, so only its end can hold white space.
                 last = find(~isspace(buffer), 1, "last");
+                breaks = buffer == newline | buffer == char(13);
+                buffer(breaks) = original(offsets(breaks));
                 commandStart = 0;
                 if argumentStart > 0, commandStart = argumentStart - index + 1; end
                 statement = omal.SourceStatement(string(buffer(1:last)), ...
@@ -264,7 +268,8 @@ classdef MatlabLexicalScanner
                 tokens (1, 1) struct
             end
 
-            code = char(text);
+            % Every line ending is read as LF or CR LF; the replacement keeps every offset.
+            code = omal.MatlabLexicalScanner.lineBreaks(char(text));
             count = numel(code);
             if commandStart > 0, count = commandStart - 1; end
             % Tokens are read only from the text before the command arguments.
@@ -278,10 +283,11 @@ classdef MatlabLexicalScanner
             [opens, closes] = omal.MatlabLexicalScanner.blockCommentLines(prefix);
 
             % Read one token per pass; white space, comments, and continuations produce none.
-            % A keyword that starts the text is not an operand, so a quote right after it opens text.
+            % A keyword that is the first token is not an operand, so a quote right after it
+            % opens text, and neither is the parameter list of an anonymous function, as in @()'a'.
             previous = "";
             previousStop = 0;
-            keywordQuote = omal.MatlabLexicalScanner.afterKeyword(prefix, 1);
+            parameters = false(1, 0);
             while true
                 [kind, first, last] = omal.MatlabLexicalScanner.nextToken( ...
                     prefix, position, opens, closes, classes, previous, previousStop);
@@ -292,7 +298,16 @@ classdef MatlabLexicalScanner
                 stops(total) = last;
                 previous = kind;
                 previousStop = last;
-                if last + 1 == keywordQuote, previous = ""; end
+                if total == 1 && kind == "identifier" && ...
+                        any(strcmp(prefix(first:last), omal.MatlabLexicalScanner.Keywords))
+                    previous = "";
+                end
+                if any(kind == ["(", "[", "{"])
+                    parameters(end + 1) = kind == "(" && total > 1 && kinds(total - 1) == "@"; %#ok<AGROW>
+                elseif any(kind == [")", "]", "}"]) && ~isempty(parameters)
+                    if parameters(end), previous = ""; end
+                    parameters(end) = [];
+                end
                 position = last + 1;
             end
             kinds = kinds(1:total);
@@ -808,6 +823,7 @@ classdef MatlabLexicalScanner
             depth = 0;
             last = "";
             indexes = false(1, 0);
+            parameters = false(1, 0);
             previous = "";
             previousStop = position - 1;
             bodyStart = 0;
@@ -838,13 +854,17 @@ classdef MatlabLexicalScanner
                     case {"(", "[", "{"}
                         depth = depth + 1;
                         indexes(end + 1) = kind ~= "[" && (last == "indexable" || (kind == "(" && previous == ".")); %#ok<AGROW>
+                        parameters(end + 1) = kind == "(" && previous == "@"; %#ok<AGROW>
                         last = "";
                     case {")", "]", "}"}
                         depth = depth - 1;
                         last = "operand";
                         if ~isempty(indexes)
                             if indexes(end), last = "indexable"; end
+                            % The parameter list of an anonymous function is followed by its body.
+                            if parameters(end), last = ""; kind = ""; end
                             indexes(end) = [];
+                            parameters(end) = [];
                         end
                         if group && depth == 0
                             bodyStart = stop + 1;
@@ -890,7 +910,10 @@ classdef MatlabLexicalScanner
             inCharacterVector = false;
             inString = false;
             % A keyword that starts the statement is not an operand, so a quote right after it opens text.
+            % Neither is the parameter list of an anonymous function, so @()'a' holds text.
             keywordQuote = omal.MatlabLexicalScanner.afterKeyword(text, index);
+            parameterQuote = 0;
+            parameters = false(1, 0);
             while index <= count
                 % Skip a block comment, which only a line holding nothing but its opening starts.
                 if opens(index) && ~inCharacterVector && ~inString
@@ -936,7 +959,7 @@ classdef MatlabLexicalScanner
                         continue
                     end
                     % Adjacent expression-ending characters distinguish transpose from text.
-                    isTranspose = ~inCharacterVector && index ~= keywordQuote && ...
+                    isTranspose = ~inCharacterVector && index ~= keywordQuote && index ~= parameterQuote && ...
                         ~omal.MatlabLexicalScanner.opensQuotedText(text, index);
                     if ~isTranspose, inCharacterVector = ~inCharacterVector; end
                 elseif character == '"' && ~inCharacterVector
@@ -954,8 +977,14 @@ classdef MatlabLexicalScanner
                     switch character
                         case '('
                             parenDepth = parenDepth + 1;
+                            code = buffer(find(~isspace(buffer), 1, "last"));
+                            parameters(end + 1) = ~isempty(code) && code == '@'; %#ok<AGROW>
                         case ')'
                             parenDepth = max(parenDepth - 1, 0);
+                            if ~isempty(parameters)
+                                if parameters(end), parameterQuote = index + 1; end
+                                parameters(end) = [];
+                            end
                         case '['
                             bracketDepth = bracketDepth + 1;
                         case ']'
@@ -995,6 +1024,35 @@ classdef MatlabLexicalScanner
             % The end of the text ends the last statement, as after a final end without a line break.
             stop = count;
             next = count + 1;
+        end
+
+        function code = lineBreaks(code)
+            % lineBreaks Write every line ending of CODE as LF or CR LF, as MATLAB reads them.
+            %   MATLAB ends a line at LF, CR, VT, or FF, and reads CR LF and LF CR,
+            %   paired from the left, as one line ending. A pair becomes CR LF, whose
+            %   CR the readers skip as white space before the line break, and every
+            %   other ending becomes LF. Each code unit is replaced by one, so no
+            %   offset changes.
+            arguments (Input)
+                code char
+            end
+            arguments (Output)
+                code char
+            end
+            ends = find(code >= char(10) & code <= char(13));
+            paired = 0;
+            for index = ends
+                if index == paired, continue, end
+                following = char(0);
+                if index < numel(code), following = code(index + 1); end
+                if (code(index) == char(13) && following == newline) || ...
+                        (code(index) == newline && following == char(13))
+                    code(index:index + 1) = [char(13) newline];
+                    paired = index + 1;
+                else
+                    code(index) = newline;
+                end
+            end
         end
 
         function classes = characterClasses(code)
@@ -1112,7 +1170,8 @@ classdef MatlabLexicalScanner
             % dotEndsNumber Tell whether the dot at INDEX is the decimal point of the integer before it, with another dot after it.
             %   MATLAB reads a dot right after an integer as its decimal point even
             %   when another dot follows, so 2..^x is 2. .^ x, 1.... is 1. and a
-            %   continuation, and 1... is an error.
+            %   continuation, and 1... is an error. An exponent takes no decimal point,
+            %   so in 1e+2... the dots are a continuation.
             arguments (Input)
                 text char
                 index (1, 1) double
@@ -1128,6 +1187,17 @@ classdef MatlabLexicalScanner
                 first = first - 1;
             end
             if first == index - 1, return, end
+            if first >= 3 && any(text(first) == '+-') && any(text(first - 1) == 'eEdD')
+                % Digits after an exponent sign end the exponent, which takes no decimal point.
+                mantissa = first - 2;
+                while mantissa >= 1 && (isstrprop(text(mantissa), 'digit') || text(mantissa) == '.')
+                    mantissa = mantissa - 1;
+                end
+                if mantissa < first - 2 && any(isstrprop(text(mantissa + 1:first - 2), 'digit')) && ...
+                        (mantissa < 1 || ~(isletter(text(mantissa)) || text(mantissa) == '_'))
+                    return
+                end
+            end
             result = first < 1 || ~(isletter(text(first)) || text(first) == '_' || text(first) == '.');
         end
 
@@ -1171,7 +1241,7 @@ classdef MatlabLexicalScanner
         function last = numberEnd(code, digits, position)
             % numberEnd Return the last code unit of the number that starts at POSITION.
             %   The number is read in MATLAB's units: an exponent keeps its sign, and
-            %   an imaginary suffix or a hexadecimal or binary literal with its type
+            %   a lowercase imaginary suffix or a hexadecimal or binary literal with its type
             %   suffix stays one token. A dot before an element-wise operator, a
             %   or transpose is not part of the number, but a dot before another dot
             %   is its decimal point, as in 2..^x and 1.... before a continuation.
@@ -1196,7 +1266,7 @@ classdef MatlabLexicalScanner
                     while last < count && any(code(last + 1) == digits)
                         last = last + 1;
                     end
-                    suffix = regexp(code(last + 1:min(count, last + 3)), '^[su](?:8|16|32|64)', 'match', 'once');
+                    suffix = regexp(code(last + 1:min(count, last + 3)), '^[suSU](?:8|16|32|64)', 'match', 'once');
                     last = last + strlength(string(suffix));
                     return
                 end
@@ -1227,7 +1297,7 @@ classdef MatlabLexicalScanner
                     end
                 end
             end
-            if last < count && any(code(last + 1) == 'ijIJ')
+            if last < count && any(code(last + 1) == 'ij')
                 last = last + 1;
             end
         end

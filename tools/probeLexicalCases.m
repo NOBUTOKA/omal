@@ -91,8 +91,10 @@ while index <= numel(lines)
             source = block;
         else
             expected = jsondecode("{" + block + "}");
-            if isfield(expected, "lineEnding") && expected.lineEnding == "CRLF"
-                source = replace(source, newline, string(sprintf('\r\n')));
+            if isfield(expected, "lineEnding")
+                % Each name lists the code units of one line ending.
+                endings = struct("CRLF", [13 10], "LFCR", [10 13], "CR", 13, "VT", 11, "FF", 12);
+                source = replace(source, newline, string(char(endings.(expected.lineEnding))));
             end
             cases(end + 1) = struct("Name", name, "Section", section, "Source", source, ...
                 "Expected", expected, "JsonOpen", index, "JsonClose", closing); %#ok<AGROW>

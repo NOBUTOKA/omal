@@ -61,6 +61,7 @@ Every list of statements, blocks, or tokens is a row.
 
 **Statement boundaries**
 
+- A line break is LF, CR, VT, or FF; CR LF and LF CR, paired from the left, are one line break each.
 - A semicolon, comma, or line break outside text and brackets ends a statement, also in command syntax. The span includes the semicolon or comma but not the line break, including the CR of CRLF.
 - An ellipsis outside text continues the statement; the rest of its line is ignored and the ellipsis reads as one space.
 - `%{` and `%}` open and close a block comment only alone on their line. Block comments nest, and `%{` after code is a line comment.
@@ -80,7 +81,8 @@ Every list of statements, blocks, or tokens is a row.
   - after an operand, a binary operator, member dot, transpose, `.'`, `:`, `==`, or `@` (as in `f@Super(obj)`) continues the condition;
   - an identifier, number, quoted text, `[`, unary `~`, or `!` starts the body;
   - after a name, a dynamic field `s.(f)`, or an index into one, a parenthesis or brace continues the condition (`if c{1}(2)`, `if x (1)`);
-  - after any other operand, a parenthesis, brace, or `@` starts the body (`if(1)(2)`, `if (true) @sin`).
+  - after any other operand, a parenthesis, brace, or `@` starts the body (`if(1)(2)`, `if (true) @sin`);
+  - the parameter list of an anonymous function is not an operand, so its body continues the condition (`for f = @()42`).
 - A body touching its header, as in `if(true)x -1`, is attached. It cannot use command syntax, so `x -1` is a subtraction.
 
 ## Tokens
@@ -97,8 +99,10 @@ Every list of statements, blocks, or tokens is a row.
 Tokens are a struct of four rows of equal length: `Kind`, `Start`, `Stop`, and `Partner`. `Kind` is `identifier`, `number`, `characters`, `string`, `transpose`, `newline`, `unterminated` for quoted text without its closing quote, `command-argument`, or the punctuation itself, such as `(`, `=`, or `==`. An opening bracket and its closing bracket name each other in `Partner`. Tokens carry no white-space flag; a reader that needs adjacency compares offsets.
 
 - A single quote is a transpose when it touches an identifier, number, closing bracket, quoted text, dot, or transpose (`a''` is two transposes). After white space it opens text, so `['a' '(']` holds two character vectors.
-- A keyword that starts the text is not an operand, so `if'('` opens text; `end` inside an index is an operand, as in `a(end')`.
-- Numbers are tokens in MATLAB's form, including exponent signs, imaginary suffixes, and hexadecimal literals.
+- A keyword that starts the text is not an operand, so `if'('` opens text, also after leading white space; `end` inside an index is an operand, as in `a(end')`.
+- The parameter list of an anonymous function is not an operand, so `@()'a;b'` and `@ (x)'a;b'` hold text.
+- Numbers are tokens in MATLAB's form, including exponent signs, lowercase imaginary suffixes, and hexadecimal and binary literals with a type suffix in either case, as in `0xFFU16`.
+- After an integer's digits, the first dot is its decimal point even before a continuation; an exponent takes no decimal point, so in `1e+2...` the dots are a continuation.
 - A continuation and comments are white space, and a row break inside brackets is a `newline` token.
 
 **Command arguments**
