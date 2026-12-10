@@ -1313,6 +1313,20 @@ end
 "observed": {"output": "a(b"}
 ```
 
+#### quoteAfterKeywordInSameLineBody
+
+A control body on its header's line starts a statement, so a keyword there is not an operand either.
+
+```matlab
+if true if'a;b', func(1); end; end
+```
+
+```json
+"statements": ["if true", "if'a;b'", "func(1)", "end", "end"],
+"commands": [false, false, false, false, false],
+"observed": {"calls": ["func(1)"]}
+```
+
 #### endInIndexIsOperand
 
 `end` inside an index is an operand, so a quote after it transposes.

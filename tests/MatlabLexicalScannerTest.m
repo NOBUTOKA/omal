@@ -97,13 +97,19 @@ classdef MatlabLexicalScannerTest < matlab.unittest.TestCase
             testCase.verifyEqual(scanner("{f(x])}").Partner, zeros(1, 7));
         end
 
-        % Guarantee: tokenizeText reads text with leading white space or any MATLAB line ending as splitStatements reads the same code.
-        % Failure mode: a keyword after leading white space is taken for an operand, so its quote becomes a transpose and the text runs on, or a line ending other than LF inside brackets is not read as exactly one row break.
+        % Guarantee: tokenizeText reads text with leading white space, several statements, same-line control bodies, or any MATLAB line ending as splitStatements reads the same code.
+        % Failure mode: a keyword that starts a statement after leading white space, a separator, or a control header is taken for an operand, so its quote becomes a transpose and the text runs on, or a line ending other than LF inside brackets is not read as exactly one row break.
         function tokenizerReadsTextAsStatements(testCase)
-            % tokenizerReadsTextAsStatements Check a keyword after leading white space and row breaks at each line ending.
+            % tokenizerReadsTextAsStatements Check keywords at each statement start and row breaks at each line ending.
             scanner = @omal.MatlabLexicalScanner.tokenizeText;
             testCase.verifyEqual(scanner("  if'('; v = 2; end").Kind, ...
                 ["identifier", "characters", ";", "identifier", "=", "number", ";", "identifier"]);
+            testCase.verifyEqual(scanner("x = 1;if'('; x=2; end").Kind, ...
+                ["identifier", "=", "number", ";", "identifier", "characters", ";", "identifier", "=", "number", ";", "identifier"]);
+            testCase.verifyEqual(scanner("if true if'a;b', y=1; end; end").Kind, ...
+                ["identifier", "identifier", "identifier", "characters", ",", "identifier", "=", "number", ";", "identifier", ";", "identifier"]);
+            % Inside brackets a separator starts no statement, so end there is an operand.
+            testCase.verifyEqual(scanner("a([1;end'])").Kind, ["identifier", "(", "[", "number", ";", "identifier", "transpose", "]", ")"]);
             for ending = {char(13), [char(10) char(13)], [char(13) char(10)], char(11), char(12)}
                 testCase.verifyEqual(scanner("[1" + ending{1} + "2]").Kind, ["[", "number", "newline", "number", "]"]);
             end

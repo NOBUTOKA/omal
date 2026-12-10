@@ -99,7 +99,7 @@ Every list of statements, blocks, or tokens is a row.
 Tokens are a struct of four rows of equal length: `Kind`, `Start`, `Stop`, and `Partner`. `Kind` is `identifier`, `number`, `characters`, `string`, `transpose`, `newline`, `unterminated` for quoted text without its closing quote, `command-argument`, or the punctuation itself, such as `(`, `=`, or `==`. An opening bracket and its closing bracket name each other in `Partner`. Tokens carry no white-space flag; a reader that needs adjacency compares offsets.
 
 - A single quote is a transpose when it touches an identifier, number, closing bracket, quoted text, dot, or transpose (`a''` is two transposes). After white space it opens text, so `['a' '(']` holds two character vectors.
-- A keyword that starts the text is not an operand, so `if'('` opens text, also after leading white space; `end` inside an index is an operand, as in `a(end')`.
+- A keyword that starts a statement is not an operand, so `if'('` opens text; `end` inside an index is an operand, as in `a(end')`. In text given to `tokenizeText`, a statement starts at the start of the text, after a semicolon, comma, or line break outside brackets, and where a control header's body starts on its line, as in `if true if'a;b'`.
 - The parameter list of an anonymous function is not an operand, so `@()'a;b'` and `@ (x)'a;b'` hold text.
 - Numbers are tokens in MATLAB's form, including exponent signs, lowercase imaginary suffixes, and hexadecimal and binary literals with a type suffix in either case, as in `0xFFU16`.
 - After an integer's digits, the first dot is its decimal point even before a continuation; an exponent takes no decimal point, so in `1e+2...` the dots are a continuation.

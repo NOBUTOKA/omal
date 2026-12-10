@@ -195,8 +195,12 @@ classdef MatlabLexicalScanner
             %
             %   Quotes follow the rule of splitStatements: a single quote directly after
             %   an identifier, number, closing bracket, quoted text, transpose, or dot
-            %   is a transpose, except after a keyword that starts TEXT, and quoted
-            %   text consumes its doubled quotes. A newline is
+            %   is a transpose, except after a keyword that starts a statement or
+            %   after the parameter list of an anonymous function, and quoted text
+            %   consumes its doubled quotes. A statement starts at the start of TEXT,
+            %   after a semicolon, comma, or line break outside brackets, and where a
+            %   control header's body starts on its line, as splitStatements finds
+            %   it. A newline is
             %   a token because it separates rows inside brackets. An ellipsis and the
             %   rest of its line, including the newline, are white space, as MATLAB
             %   reads a continuation. Comments are white space under the rules of
@@ -283,11 +287,15 @@ classdef MatlabLexicalScanner
             [opens, closes] = omal.MatlabLexicalScanner.blockCommentLines(prefix);
 
             % Read one token per pass; white space, comments, and continuations produce none.
-            % A keyword that is the first token is not an operand, so a quote right after it
+            % A keyword that starts a statement is not an operand, so a quote right after it
             % opens text, and neither is the parameter list of an anonymous function, as in @()'a'.
+            % A statement starts at the start of the text, after a separator or line break
+            % outside brackets, and at the body that a control header has on its own line.
             previous = "";
             previousStop = 0;
             parameters = false(1, 0);
+            statementStart = true;
+            bodyStart = 0;
             while true
                 [kind, first, last] = omal.MatlabLexicalScanner.nextToken( ...
                     prefix, position, opens, closes, classes, previous, previousStop);
@@ -298,9 +306,12 @@ classdef MatlabLexicalScanner
                 stops(total) = last;
                 previous = kind;
                 previousStop = last;
-                if total == 1 && kind == "identifier" && ...
+                if (statementStart || first == bodyStart) && kind == "identifier" && ...
                         any(strcmp(prefix(first:last), omal.MatlabLexicalScanner.Keywords))
+                    % The keyword starts its statement whether or not a body follows on its line;
+                    % headerBody is 0 for a header without one and for a keyword that is no header.
                     previous = "";
+                    bodyStart = omal.MatlabLexicalScanner.headerBody(prefix, first, opens, closes, classes);
                 end
                 if any(kind == ["(", "[", "{"])
                     parameters(end + 1) = kind == "(" && total > 1 && kinds(total - 1) == "@"; %#ok<AGROW>
@@ -308,6 +319,7 @@ classdef MatlabLexicalScanner
                     if parameters(end), previous = ""; end
                     parameters(end) = [];
                 end
+                statementStart = isempty(parameters) && any(kind == [";", ",", "newline"]);
                 position = last + 1;
             end
             kinds = kinds(1:total);
