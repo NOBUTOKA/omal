@@ -10,11 +10,12 @@ omal reads MATLAB source text without running it. It splits source into the stat
 
 ## Limitations
 
-omal reads only source that MATLAB accepts. For source with a syntax error, its statements, tokens, and blocks are unspecified and may differ from anything MATLAB reports.
+omal does not support the following source, and its results for it are unspecified:
 
-`MatlabLiteralParser` reads `true`, `false`, `Inf`, `inf`, `NaN`, `nan`, and `NaT` as the constants MATLAB defines, although source can assign another value to these names. A caller that reads text from source where such a name may be a variable must not take its value as certain.
+- Source with a syntax error. Its statements, tokens, and blocks may differ from anything MATLAB reports.
+- Source that assigns to the names of MATLAB's constants, such as `Inf` or `true`. `MatlabLiteralParser` still reads those names as the constants.
 
-To check source before reading it, run [`codeIssues`](https://www.mathworks.com/help/matlab/ref/codeissues.html) on its file and reject it when any issue has the severity `error`:
+To reject source with a syntax error before reading it, run [`codeIssues`](https://www.mathworks.com/help/matlab/ref/codeissues.html) on its file and reject it when any issue has the severity `error`:
 
 ```matlab
 issues = codeIssues("addAll.m");
