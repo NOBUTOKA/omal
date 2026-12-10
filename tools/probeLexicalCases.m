@@ -127,6 +127,10 @@ if startsWith(current.Source, "classdef ")
     className = strtrim(className(1));
     source = current.Source;
     run = @() describeClass(className);
+elseif isfield(expected, "fileOmitsFunctionEnds") && expected.fileOmitsFunctionEnds
+    % A function file whose functions omit their end runs as it is, from its first function.
+    source = current.Source;
+    run = @() feval(className);
 elseif isfield(expected, "context") && any(string(expected.context) == "properties")
     source = "classdef " + className + newline + "properties" + newline + current.Source + newline + "end" + newline + "end";
     run = @() describeClass(className);

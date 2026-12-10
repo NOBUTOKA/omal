@@ -22,6 +22,7 @@ The `json` block has these fields. Only `statements` is always present; a field 
 | `given` | Statements that set the variables the case reads before it runs; omal does not read them |
 | `probeFunctions` | Names the case calls as functions; the probe defines each to record its calls, as it does `func` |
 | `observed` | What running the case in MATLAB did: the calls to `func` and the names in `probeFunctions`, the command window output with each variable display on one line and without blank lines, the variables the case bound or changed with their values as MATLAB text, and the identifier of the error that stopped it |
+| `fileOmitsFunctionEnds` | `true` when the source is a function file that omits the end of every function; the probe runs it as a file of its own, and omal reads it with `FileOmitsFunctionEnds=true` |
 | `lineEnding` | The code units of every line break of the source: `CRLF`, `LFCR`, `CR`, `VT`, or `FF`; the source is shown with plain line breaks |
 
 ## Checking the cases in MATLAB
@@ -1541,6 +1542,29 @@ Value double = [1
 "statements": ["Value double = [1", "2]"],
 "commands": [true, false],
 "observed": {"error": "(syntax error)"}
+```
+
+### Functions without end
+
+A function file may omit the end of every one of its functions. A function statement then ends the function before it, and the last function ends with the file; control blocks inside still end with end.
+
+#### functionsWithoutEnd
+
+```matlab
+function main
+func a
+helper
+function helper
+if true
+func b
+end
+```
+
+```json
+"statements": ["function main", "func a", "helper", "function helper", "if true", "func b", "end"],
+"blocks": ["", "function", "function-body", "", "function", "function-body/if", "function-body/if"],
+"fileOmitsFunctionEnds": true,
+"observed": {"calls": ["func('a')", "func('b')"]}
 ```
 
 ### Class blocks

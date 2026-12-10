@@ -31,7 +31,7 @@ classdef MatlabLexicalScanner
     end
 
     methods (Static)
-        function statements = splitStatements(source, blocks)
+        function statements = splitStatements(source, blocks, options)
             % splitStatements Return complete statements with original offsets and their block context.
             %   BLOCKS lists the kinds of the blocks open where SOURCE starts,
             %   outermost first, as SourceStatement.Blocks records them; it is
@@ -48,9 +48,19 @@ classdef MatlabLexicalScanner
             %   separator, as in "if true disp x", ends before its body. A body that
             %   touches its header, as in "if(true)x -1", is attached: it cannot use
             %   command syntax, so it is read as an expression.
+            %
+            %   splitStatements(..., FileOmitsFunctionEnds=true) reads a function file
+            %   whose functions omit their end: a function statement directly
+            %   inside a function at the top of the file ends that function, and
+            %   the last function ends with the file. Such a function statement
+            %   records the blocks open after the function it ends, none, so it
+            %   stands at the top of the file as it would after an end. MATLAB requires every
+            %   function of a file to end with end or none to, so the caller tells
+            %   which. The default reads functions that end with end.
             arguments (Input)
                 source string
                 blocks (1, :) string = strings(1, 0)
+                options.FileOmitsFunctionEnds (1, 1) logical = false
             end
             arguments (Output)
                 statements (1, :) omal.SourceStatement
@@ -104,19 +114,25 @@ classdef MatlabLexicalScanner
                 buffer(breaks) = original(offsets(breaks));
                 commandStart = 0;
                 if argumentStart > 0, commandStart = argumentStart - index + 1; end
-                statement = omal.SourceStatement(string(buffer(1:last)), ...
+                code = string(buffer(1:last));
+                [after, ended] = omal.MatlabLexicalScanner.nextBlocks(blocks, code, options.FileOmitsFunctionEnds);
+                if ended
+                    % A function statement that ends the function before it stands at the top of the file.
+                    blocks = strings(1, 0);
+                end
+                statement = omal.SourceStatement(code, ...
                     omal.SourceSpan(index, stop), offsets(1:last), blocks, commandStart, terminated, ...
-                    attached);
+                    attached, options.FileOmitsFunctionEnds);
 
                 statements(end + 1) = statement; %#ok<AGROW>
-                blocks = omal.MatlabLexicalScanner.nextBlocks(blocks, statement.Text);
+                blocks = after;
                 % The next statement is attached when the body follows the header directly.
                 attached = bodyStart > 0 && bodyStart == stop + 1;
                 index = next;
             end
         end
 
-        function blocks = nextBlocks(blocks, text)
+        function [blocks, ended] = nextBlocks(blocks, text, fileOmitsFunctionEnds)
             % nextBlocks Return the blocks open after a statement with TEXT read inside BLOCKS.
             %   BLOCKS lists block kinds, outermost first. A class opens
             %   "classdef"; inside it "methods", "properties", "events", and
@@ -129,13 +145,21 @@ classdef MatlabLexicalScanner
             %   innermost block. Every other statement leaves the blocks as they
             %   are; in particular "properties" or "methods" inside a function body
             %   is a function call, not a block.
+            %
+            %   With FILEOMITSFUNCTIONENDS, the file omits the end of its functions: a function
+            %   statement directly inside a function at the top of the file ends
+            %   that function and opens its own, and ENDED is true. ENDED is false
+            %   for every other statement.
             arguments (Input)
                 blocks (1, :) string
                 text (1, 1) string
+                fileOmitsFunctionEnds (1, 1) logical = false
             end
             arguments (Output)
                 blocks (1, :) string
+                ended (1, 1) logical
             end
+            ended = false;
             code = strtrim(text);
             keyword = string(regexp(code, '^[A-Za-z]\w*', 'match', 'once'));
             top = "";
@@ -149,6 +173,12 @@ classdef MatlabLexicalScanner
                 end
                 blocks(end) = "function-body";
                 top = "function-body";
+            end
+            if fileOmitsFunctionEnds && keyword == "function" && isequal(blocks, "function-body")
+                % Without end, the next function ends the one before it.
+                blocks = "function";
+                ended = true;
+                return
             end
             if code == "end"
                 if ~isempty(blocks), blocks(end) = []; end

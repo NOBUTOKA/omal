@@ -3,7 +3,8 @@ classdef SourceStatement
     %   This immutable value class retains comment-free statement text, its
     %   original source range, the blocks open before it, where its command
     %   arguments start when it uses command syntax, whether it ends with a
-    %   separator, and whether it is a control body attached to its header.
+    %   separator, whether it is a control body attached to its header, and
+    %   whether it was read in a file that omits the end of its functions.
     %   It does not interpret
     %   MATLAB syntax further or evaluate source code.
     %
@@ -24,6 +25,8 @@ classdef SourceStatement
         Terminated logical = false
         % Attached - Whether the statement is a control body that starts directly after its header, so it cannot use command syntax.
         Attached logical = false
+        % FileOmitsFunctionEnds - Whether the statement was read in a function file that omits the end of every function.
+        FileOmitsFunctionEnds logical = false
     end
 
     properties (Dependent, SetAccess = private)
@@ -36,7 +39,7 @@ classdef SourceStatement
     end
 
     methods
-        function obj = SourceStatement(text, span, codeOffsets, blocks, commandStart, terminated, attached)
+        function obj = SourceStatement(text, span, codeOffsets, blocks, commandStart, terminated, attached, fileOmitsFunctionEnds)
             % SourceStatement Create an immutable statement and source range.
             arguments (Input)
                 text string = ""
@@ -46,6 +49,7 @@ classdef SourceStatement
                 commandStart (1, 1) double = 0
                 terminated (1, 1) logical = false
                 attached (1, 1) logical = false
+                fileOmitsFunctionEnds (1, 1) logical = false
             end
             arguments (Output)
                 obj (1, 1) omal.SourceStatement
@@ -58,6 +62,7 @@ classdef SourceStatement
             obj.CommandStart = commandStart;
             obj.Terminated = terminated;
             obj.Attached = attached;
+            obj.FileOmitsFunctionEnds = fileOmitsFunctionEnds;
             if ~isempty(codeOffsets) && numel(codeOffsets) ~= strlength(text)
                 error("omal:SourceStatement:InvalidOffsets", ...
                     "Code offsets must identify every code unit of the statement text.");
@@ -88,7 +93,7 @@ classdef SourceStatement
             arguments (Output)
                 blocks (1, :) string
             end
-            blocks = omal.MatlabLexicalScanner.nextBlocks(obj.Blocks, obj.Text);
+            blocks = omal.MatlabLexicalScanner.nextBlocks(obj.Blocks, obj.Text, obj.FileOmitsFunctionEnds);
         end
 
         function tokens = tokens(obj)
@@ -116,8 +121,9 @@ classdef SourceStatement
 
         function obj = withText(obj, text, span, codeOffsets)
             % withText Replace the text and its positions while keeping how the statement is read.
-            %   The blocks, the command arguments, the terminator, and whether the
-            %   statement is an attached body stay those of OBJ, so a
+            %   The blocks, the command arguments, the terminator, whether the
+            %   statement is an attached body, and whether its file omits function
+            %   ends stay those of OBJ, so a
             %   literal edit that keeps the statement's syntax keeps its reading.
             arguments (Input)
                 obj (1, 1) omal.SourceStatement
@@ -129,7 +135,7 @@ classdef SourceStatement
                 obj (1, 1) omal.SourceStatement
             end
             obj = omal.SourceStatement(text, span, codeOffsets, obj.Blocks, obj.CommandStart, ...
-                obj.Terminated, obj.Attached);
+                obj.Terminated, obj.Attached, obj.FileOmitsFunctionEnds);
         end
 
         function obj = withSpans(obj, spans)

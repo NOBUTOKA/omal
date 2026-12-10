@@ -34,6 +34,32 @@ classdef SourceBlocksTest < matlab.unittest.TestCase
             testCase.verifyTrue(structure.Valid);
         end
 
+        % Guarantee: in a file that omits function ends, each function ends at the next one or at the end of the file without making the structure invalid, also when reading starts inside a function.
+        % Failure mode: the second function is read as nested in the first, so its parent is wrong and the file is reported invalid with its functions left open.
+        function functionsWithoutEndEndAtTheNextFunction(testCase)
+            % functionsWithoutEndEndAtTheNextFunction Check function blocks of a file that omits their ends.
+            source = join(["function a", "x = 1;", "function b", "if true", "y = 2;", "end"], newline);
+            statements = omal.MatlabLexicalScanner.splitStatements(source, FileOmitsFunctionEnds=true);
+            structure = omal.SourceBlocks.analyze(statements);
+            testCase.verifyTrue(structure.Valid);
+            testCase.verifyEqual([structure.Blocks.Kind], ["function", "function", "if"]);
+            testCase.verifyEqual([structure.Blocks.Close], [0 0 6]);
+            testCase.verifyEqual([structure.Blocks.Parent], [0 0 2]);
+            testCase.verifyEqual(structure.Innermost, [0 1 0 2 3 3]);
+            % Read as a file whose functions end with end, the same source leaves both open.
+            testCase.verifyFalse(omal.SourceBlocks.analyze(omal.MatlabLexicalScanner.splitStatements(source)).Valid);
+
+            % Reading that starts inside a function ends it at the next function.
+            statements = omal.MatlabLexicalScanner.splitStatements("x = 1;" + newline + "function b", "function-body", ...
+                FileOmitsFunctionEnds=true);
+            structure = omal.SourceBlocks.analyze(statements);
+            testCase.verifyTrue(structure.Valid);
+            testCase.verifyEqual([structure.Blocks.Parent], [0 0]);
+            testCase.verifyEqual(structure.Innermost, [1 0]);
+            testCase.verifyEmpty(statements(2).Blocks);
+            testCase.verifyEqual(statements(2).blocksAfter(), "function");
+        end
+
         % Guarantee: control blocks open at the top of a script as they do in a function body.
         % Failure mode: the end of an if in a script is taken for an end too many, so the whole script is reported invalid.
         function controlBlocksOpenAtTheTopOfAScript(testCase)

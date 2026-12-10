@@ -14,7 +14,8 @@ classdef LexicalCasesTest < matlab.unittest.TestCase
         % Failure mode: a comment or command form hides or merges later statements, so components after it are not read or a rename misses or invents references, or a class member is read in the wrong block.
         function scannerSplitsStatementsAsMatlab(testCase, statementCase)
             % scannerSplitsStatementsAsMatlab Compare statement texts with the observed boundaries.
-            statements = omal.MatlabLexicalScanner.splitStatements(statementCase.Source, statementCase.Context);
+            statements = omal.MatlabLexicalScanner.splitStatements(statementCase.Source, statementCase.Context, ...
+                FileOmitsFunctionEnds=statementCase.FileOmitsFunctionEnds);
             testCase.verifyEqual([statements.Text], statementCase.Texts);
             if ~isempty(statementCase.Commands)
                 testCase.verifyEqual([statements.CommandStart] > 0, statementCase.Commands);
@@ -148,6 +149,7 @@ classdef LexicalCasesTest < matlab.unittest.TestCase
             value = statementCase(source, string(field("statements", strings(1, 0))), ...
                 field("commands", false(1, 0)), string(field("context", strings(1, 0))), ...
                 string(field("blocks", strings(1, 0))), field("terminated", false(1, 0)), readings);
+            value.FileOmitsFunctionEnds = isfield(expected, "fileOmitsFunctionEnds") && expected.fileOmitsFunctionEnds;
         end
 
         function value = fieldOr(expected, key, empty)

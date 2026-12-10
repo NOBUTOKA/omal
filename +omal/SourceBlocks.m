@@ -23,7 +23,9 @@ classdef SourceBlocks
         %   name's first token in the tokens of the opening statement, or 0.
         %   Open and Close are the indices of the opening statement and of the
         %   end statement, 0 for a block open before the first statement or
-        %   left open after the last. Parent is the index of the enclosing
+        %   left open after the last. A function read with FileOmitsFunctionEnds has
+        %   no end statement, so its Close is 0; the next function or the end of
+        %   the statements ends it. Parent is the index of the enclosing
         %   block, or 0. Attributes lists the entries of the parenthesized
         %   attribute list of a classdef, methods, properties, or events
         %   block, with fields Name, Negated, and Value, where Value is the
@@ -33,19 +35,27 @@ classdef SourceBlocks
             "Parent", {}, "Attributes", {}, "AttributesRead", {})
         % Innermost - Index of the innermost block of each statement, or 0 at the top level.
         %   A statement that opens a block belongs to the enclosing block, and an
-        %   end statement belongs to the block it closes.
+        %   end statement belongs to the block it closes. A function statement
+        %   that ends the function before it, in a file that omits function
+        %   ends, belongs to the level that function was opened at.
         Innermost double = zeros(1, 0)
         % Unmatched - Index of the first end statement that has no open block to close, or 0.
         Unmatched double = 0
     end
 
     properties (Dependent, SetAccess = private)
-        % Valid - Whether every end closes a block and every block opened by the statements is closed.
+        % Valid - Whether every end closes a block and every block opened by the statements is closed, apart from functions that omit their end.
         Valid logical
         % Unresolved - Index of the statement that makes the structure invalid, or 0 when it is valid.
         %   It is the first unmatched end, or else the opening statement of the
-        %   last block opened and left open.
+        %   last block opened and left open. A function that omits its end is
+        %   not left open.
         Unresolved double
+    end
+
+    properties (Access = private)
+        % OmittedEnds marks the function blocks that end without an end statement.
+        OmittedEnds logical = false(1, 0)
     end
 
     methods (Static)
@@ -74,11 +84,21 @@ classdef SourceBlocks
             % Each statement opens, closes, or leaves the blocks by the scanner's rule.
             for index = 1:numel(statements)
                 text = statements(index).Text;
+                omitted = statements(index).FileOmitsFunctionEnds;
                 if ~isempty(open), obj.Innermost(index) = open(end); end
                 before = numel(kinds);
-                kinds = omal.MatlabLexicalScanner.nextBlocks(kinds, text);
-                if numel(kinds) > before
+                [kinds, ended] = omal.MatlabLexicalScanner.nextBlocks(kinds, text, omitted);
+                if ended
+                    % A function without end ends at the next one, which stands at the enclosing level.
+                    open(end) = [];
+                    obj.Innermost(index) = 0;
+                    if ~isempty(open), obj.Innermost(index) = open(end); end
                     obj = obj.addBlock(kinds(end), open, index, statements(index));
+                    obj.OmittedEnds(end) = true;
+                    open(end + 1) = numel(obj.Blocks); %#ok<AGROW>
+                elseif numel(kinds) > before
+                    obj = obj.addBlock(kinds(end), open, index, statements(index));
+                    obj.OmittedEnds(end) = omitted && kinds(end) == "function" && numel(kinds) == 1;
                     open(end + 1) = numel(obj.Blocks); %#ok<AGROW>
                 elseif numel(kinds) < before
                     obj.Blocks(open(end)).Close = index;
@@ -112,7 +132,7 @@ classdef SourceBlocks
             end
             result = obj.Unmatched;
             if result > 0 || isempty(obj.Blocks), return, end
-            left = [obj.Blocks.Open] > 0 & [obj.Blocks.Close] == 0;
+            left = [obj.Blocks.Open] > 0 & [obj.Blocks.Close] == 0 & ~obj.OmittedEnds;
             if any(left), result = max([obj.Blocks(left).Open]); end
         end
     end
@@ -153,6 +173,7 @@ classdef SourceBlocks
             end
             obj.Blocks(end + 1) = struct("Kind", kind, "Name", name, "NameToken", nameToken, ...
                 "Open", index, "Close", 0, "Parent", parent, "Attributes", attributes, "AttributesRead", read);
+            obj.OmittedEnds(numel(obj.Blocks)) = false;
         end
     end
 
