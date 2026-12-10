@@ -137,12 +137,13 @@ A token keeps the argument as written, quotes included. It does not compute the 
 **Conditions to preserve**
 
 - `MatlabLiteralParser` accepts only text whose value is certain without evaluation, and rejects everything else. A caller keeps rejected text as source.
+- Constant names are read as MATLAB's constants, case-sensitively, even though source can assign them; this is the one exception to the condition above, recorded in the [README limitations](../README.md#limitations).
 - `LiteralEncoder` writes only values whose text parses back to an equal value of the same class and shape.
 
 **Details**
 
 - The parser first decides from tokens that a bracket holds only constants, then splits elements, so a binary operation is never read as a list.
-- An element is a number, quoted text, `true`, `false`, `Inf`, `NaN`, an allowlisted date-only `datetime` or `NaT`, an on/off value, or, inside a cell, a nested bracket. `datetime.empty(m, n)` is read only as a whole value.
+- An element is a number, quoted text, `true`, `false`, `Inf`, `inf`, `NaN`, `nan`, an allowlisted date-only `datetime` or `NaT`, an on/off value, or, inside a cell, a nested bracket. `datetime.empty(m, n)` is read only as a whole value.
 - Elements are separated by commas or white space, and a comma may end a row (`[1,2,]`).
 - A sign belongs to a number only when it touches it and follows the opening bracket, a separator, or white space: `[1 -2]` has two elements, while `[1-2]`, `[1 - 2]`, and `[- 2]` are rejected.
 - Any other identifier, a transpose, `(`, `@`, `.`, `:`, `~`, or another operator makes the bracket an expression.

@@ -15,7 +15,7 @@ classdef MatlabLiteralParser
 
     properties (Constant, Access = private)
         % NumberPattern Real decimal number text, optionally signed, that str2double may convert.
-        NumberPattern = '^[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|(?i:inf|nan))$'
+        NumberPattern = '^[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|Inf|inf|NaN|nan)$'
     end
 
     methods (Static)
@@ -273,8 +273,8 @@ classdef MatlabLiteralParser
             if kind == "+" || kind == "-"
                 % A sign belongs to the number or Inf/NaN that it touches.
                 if index < last && starts(index + 1) == stops(index) + 1 && (tokens.Kind(index + 1) == "number" || ...
-                        (tokens.Kind(index + 1) == "identifier" && any(strcmpi( ...
-                        source(tokens.Start(index + 1):tokens.Stop(index + 1)), {'Inf', 'NaN'}))))
+                        (tokens.Kind(index + 1) == "identifier" && any(strcmp( ...
+                        source(tokens.Start(index + 1):tokens.Stop(index + 1)), {'Inf', 'inf', 'NaN', 'nan'}))))
                     stop = index + 1;
                     className = "double";
                 end
@@ -286,7 +286,8 @@ classdef MatlabLiteralParser
                 elseif strcmp(word, 'NaT')
                     stop = index;
                     className = "datetime";
-                elseif any(strcmpi(word, {'Inf', 'NaN'}))
+                elseif any(strcmp(word, {'Inf', 'inf', 'NaN', 'nan'}))
+                    % MATLAB names these constants in these spellings only; INF or Nan is another name.
                     stop = index;
                     className = "double";
                 elseif strcmp(word, 'datetime')

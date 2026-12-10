@@ -53,6 +53,19 @@ classdef MatlabLiteralParserTest < matlab.unittest.TestCase
             testCase.verifyEqual(lowerInfinity, Inf);
         end
 
+        % Guarantee: Inf and NaN are read only in the spellings MATLAB defines: Inf, inf, NaN, and nan.
+        % Failure mode: INF, inF, or Nan is read as a constant, although MATLAB reads it as another name, so a value the source never had is reported.
+        function constantNamesAreCaseSensitive(testCase)
+            % constantNamesAreCaseSensitive Check that other spellings of Inf and NaN stay source text.
+            for source = ["INF", "inF", "NAN", "Nan", "-INF", "[1 NAN]", "{Nan}"]
+                [~, isLiteral] = omal.MatlabLiteralParser.parse(source);
+                testCase.verifyFalse(isLiteral, source);
+            end
+            [value, isLiteral] = omal.MatlabLiteralParser.parse("[-inf nan]");
+            testCase.verifyTrue(isLiteral);
+            testCase.verifyTrue(isequaln(value, [-Inf NaN]));
+        end
+
         % Guarantee: a bracket of constants is split into the elements MATLAB builds, and a bracket holding any operation stays source text.
         % Failure mode: [1-2] is read as [1 -2], ['a' 'b'] as a quoted fragment, [1,2,] as an expression, or [datetime.empty(1,1)] aborts loading, so an edit rewrites a value the app never had.
         function literalParserSplitsOnlyConstantElements(testCase)
