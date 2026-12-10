@@ -96,10 +96,19 @@ Every list of statements, blocks, or tokens is a row.
 
 **Details**
 
-Tokens are a struct of four rows of equal length: `Kind`, `Start`, `Stop`, and `Partner`. `Kind` is `identifier`, `number`, `characters`, `string`, `transpose`, `newline`, `unterminated` for quoted text without its closing quote, `command-argument`, or the punctuation itself, such as `(`, `=`, or `==`. An opening bracket and its closing bracket name each other in `Partner`. Tokens carry no white-space flag; a reader that needs adjacency compares offsets.
+Tokens are a struct of four rows of equal length:
+
+| Field | Meaning |
+| --- | --- |
+| `Kind` | `identifier`, `number`, `characters`, `string`, `transpose`, `newline`, `unterminated` for quoted text without its closing quote, `command-argument`, or the punctuation itself, such as `(`, `=`, or `==` |
+| `Start`, `Stop` | The offsets of the token's first and last code units |
+| `Partner` | For an opening or closing bracket, the index of the bracket it pairs with; otherwise 0 |
+
+Tokens carry no white-space flag; a reader that needs adjacency compares offsets.
 
 - A single quote is a transpose when it touches an identifier, number, closing bracket, quoted text, dot, or transpose (`a''` is two transposes). After white space it opens text, so `['a' '(']` holds two character vectors.
-- A keyword that starts a statement is not an operand, so `if'('` opens text; `end` inside an index is an operand, as in `a(end')`. In text given to `tokenizeText`, a statement starts at the start of the text, after a semicolon, comma, or line break outside brackets, and where a control header's body starts on its line, as in `if true if'a;b'`.
+- A keyword that starts a statement is not an operand, so `if'('` opens text; `end` inside an index is an operand, as in `a(end')`.
+- In text given to `tokenizeText`, a statement starts at the start of the text, after a semicolon, comma, or line break outside brackets, and where a control header's body starts on its line, as in `if true if'a;b'`.
 - The parameter list of an anonymous function is not an operand, so `@()'a;b'` and `@ (x)'a;b'` hold text.
 - Numbers are tokens in MATLAB's form, including exponent signs, lowercase imaginary suffixes, and hexadecimal and binary literals with a type suffix in either case, as in `0xFFU16`.
 - After an integer's digits, the first dot is its decimal point even before a continuation; an exponent takes no decimal point, so in `1e+2...` the dots are a continuation.
@@ -125,11 +134,37 @@ A token keeps the argument as written, quotes included. It does not compute the 
 
 **Details**
 
-`nextBlocks` opens `classdef` and `function` at the top of a file; `methods`, `properties`, `events`, and `enumeration` directly inside `classdef`; `function` inside `methods` or a function body; and `if`, `for`, `parfor`, `while`, `switch`, `try`, and `spmd` at the top of a file, inside a function body, and inside those blocks. A function is `function` while `arguments` blocks may still open and becomes `function-body` at its first other statement. A statement that is exactly `end` closes the innermost block. Any other statement leaves the blocks as they are, so `properties(obj)` in a function body is a call.
+`nextBlocks` opens a block for a keyword only where the innermost block allows it. Control blocks are `if`, `for`, `parfor`, `while`, `switch`, `try`, and `spmd`.
 
-A function file either ends every function with `end` or omits every such `end`; MATLAB rejects a file that mixes them. The caller tells `splitStatements` which with `FileOmitsFunctionEnds`, false by default, and each statement records it. In a file that omits them, a `function` statement directly inside a top-level function ends that function and opens its own, and the last function ends with the statements. That statement records the blocks open after the function it ends, so it stands at the top level as after an `end`. Control blocks inside still end with `end`. Which form a file uses does not change how its statements split, only the blocks they record.
+| Innermost block | Blocks that open in it |
+| --- | --- |
+| None, at the top of a file | `classdef`, `function`, and control blocks |
+| `classdef` | `methods`, `properties`, `events`, and `enumeration` |
+| `methods` | `function` |
+| Function body | `function` and control blocks |
+| Control block | Control blocks |
 
-`SourceBlocks.analyze(statements)` lists every block with its `Kind`, `Name`, `NameToken`, `Open` and `Close` statement indices, `Parent`, and attributes, and gives each statement its `Innermost` block. A statement that opens a block belongs to the enclosing block, and an `end` belongs to the block it closes. A block open before the first statement has `Open` 0, and a block left open has `Close` 0. A function in a file that omits function ends has no `end`, so its `Close` is 0, and it does not make the structure invalid; the `function` statement that ends it stands at the top level. `Unmatched` is the first `end` with no block to close; `Valid` and `Unresolved` summarize both.
+A function is `function` while `arguments` blocks may still open and becomes `function-body` at its first other statement. A statement that is exactly `end` closes the innermost block. Any other statement leaves the blocks as they are, so `properties(obj)` in a function body is a call.
+
+**Function files without `end`**
+
+- A function file either ends every function with `end` or omits every such `end`; MATLAB rejects a file that mixes them.
+- The caller tells `splitStatements` which form a file uses with `FileOmitsFunctionEnds`, false by default, and each statement records it.
+- In a file that omits them, a `function` statement directly inside a top-level function ends that function and opens its own. The last function ends with the statements.
+- That `function` statement records the blocks open after the function it ends, so it stands at the top level, as after an `end`.
+- Control blocks inside a function still end with `end`.
+- The form changes only the blocks that statements record, not where statements split.
+
+**Block structure**
+
+`SourceBlocks.analyze(statements)` lists every block with its `Kind`, `Name`, `NameToken`, `Open` and `Close` statement indices, `Parent`, and attributes, and gives each statement its `Innermost` block.
+
+- A statement that opens a block belongs to the enclosing block, and an `end` belongs to the block it closes.
+- A block open before the first statement has `Open` 0, and a block left open has `Close` 0.
+- A function in a file that omits function ends has no `end`, so its `Close` is 0, but it is not left open and keeps the structure valid.
+- `Unmatched` is the first `end` with no block to close; `Valid` and `Unresolved` summarize both.
+
+Names and attributes are read from the opening statement:
 
 - A `classdef` or `function` block is named from its header. A function name skips outputs followed by `=`, and keeps a `get.` or `set.` accessor prefix across white space or a continuation around the dot.
 - The attribute list of a `classdef`, `methods`, `properties`, or `events` block is split at top-level commas into entries of `Name`, `Negated` for a leading `~`, and `Value`, the text after `=`. An entry of another form makes `AttributesRead` false. Whether a value enables a logical attribute, and what `Access = private` grants, are for the caller to decide.
@@ -160,7 +195,9 @@ A function file either ends every function with `end` or omits every such `end`;
 
 **Details**
 
-A declaration is a name, then an optional size in parentheses, an optional class, optional validators in braces, and an optional default after `=`. The reader returns the name with its position, the size, class, and validators as text, and whether a default follows. The declaration is not valid when the name is a keyword, a bracket is unpaired, or anything other than a default follows the parts.
+A declaration is a name, then an optional size in parentheses, an optional class, optional validators in braces, and an optional default after `=`. The reader returns the name with its position, the size, class, and validators as text, and whether a default follows.
+
+The declaration is not valid when the name is a keyword, a bracket is unpaired, or anything other than a default follows the parts.
 
 ## Release compatibility
 
