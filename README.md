@@ -129,7 +129,7 @@ table(tokens.Kind', tokens.Start', tokens.Stop', tokens.Partner', ...
     ")"              35       35        4
 ```
 
-`Start` and `Stop` are positions in `statement.Text`, and each bracket names its partner. To read a token, take its text; to locate it in the source, map its position through `CodeOffsets`:
+`Start` and `Stop` are positions in `statement.Text`, and each bracket names its partner. The field `SpaceBefore`, not shown here, tells whether white space comes before a token, which separates `[1 -2]` from `[1 - 2]`. To read a token, take its text; to locate it in the source, map its position through `CodeOffsets`:
 
 ```matlab
 extractBetween(statement.Text, tokens.Start(3), tokens.Stop(3))   % "sum"

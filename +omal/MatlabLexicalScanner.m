@@ -211,7 +211,7 @@ classdef MatlabLexicalScanner
             %           name. It must not contain a statement in command syntax.
             %
             %   Returns:
-            %     tokens  Scalar struct of four row vectors, one element per token:
+            %     tokens  Scalar struct of five row vectors, one element per token:
             %       Kind     "identifier", "number", "characters", "string",
             %                "transpose", "newline", "unterminated" for quoted text
             %                without its closing quote, or the punctuation itself,
@@ -219,6 +219,9 @@ classdef MatlabLexicalScanner
             %       Start    Position of the first code unit in text
             %       Stop     Position of the last code unit in text
             %       Partner  Index of the matching bracket, or 0
+            %       SpaceBefore  Whether white space, a comment, or a continuation
+            %                    comes right before the token; always false for
+            %                    "newline"
             %
             %   Example:
             %       tokens = omal.MatlabLexicalScanner.tokenizeText("x = a(1)'");
@@ -373,7 +376,11 @@ classdef MatlabLexicalScanner
                         end
                 end
             end
-            tokens = struct("Kind", kinds, "Start", starts, "Stop", stops, "Partner", partners);
+
+            % Any gap between tokens is white space, a comment, or a continuation. A line break
+            % reports none, so trailing white space and the CR of a CRLF line ending do not show.
+            spaces = starts > [0 stops(1:end - 1)] + 1 & kinds ~= "newline";
+            tokens = struct("Kind", kinds, "Start", starts, "Stop", stops, "Partner", partners, "SpaceBefore", spaces);
         end
 
         function [first, last] = commandArgumentRanges(code, commandStart, continuations)

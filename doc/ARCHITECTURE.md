@@ -96,15 +96,19 @@ Every list of statements, blocks, or tokens is a row.
 
 **Details**
 
-Tokens are a struct of four rows of equal length:
+Tokens are a struct of five rows of equal length:
 
 | Field | Meaning |
 | --- | --- |
 | `Kind` | `identifier`, `number`, `characters`, `string`, `transpose`, `newline`, `unterminated` for quoted text without its closing quote, `command-argument`, or the punctuation itself, such as `(`, `=`, or `==` |
 | `Start`, `Stop` | The offsets of the token's first and last code units |
 | `Partner` | For an opening or closing bracket, the index of the bracket it pairs with; otherwise 0 |
+| `SpaceBefore` | Whether white space, a comment, or a continuation comes right before the token; always false for `newline` |
 
-Tokens carry no white-space flag; a reader that needs adjacency compares offsets.
+White space has no token of its own, so neighboring tokens stay neighbors in the rows. `SpaceBefore` reports it without deciding whether it separates elements.
+
+- The first token has `SpaceBefore` true only when the text starts with white space, a comment, or a continuation.
+- A `newline` token is itself the separation, so white space or a comment at the end of a line is not reported, and the result does not depend on the line ending.
 
 - A single quote is a transpose when it touches an identifier, number, closing bracket, quoted text, dot, or transpose (`a''` is two transposes). After white space it opens text, so `['a' '(']` holds two character vectors.
 - A keyword that starts a statement is not an operand, so `if'('` opens text; `end` inside an index is an operand, as in `a(end')`.

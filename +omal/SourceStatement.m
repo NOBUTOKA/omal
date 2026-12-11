@@ -126,9 +126,10 @@ classdef SourceStatement
             %   as MATLAB splits the arguments.
             %
             %   Returns:
-            %     tokens  Scalar struct with the fields Kind, Start, Stop, and Partner
-            %             that tokenizeText describes. Start and Stop are positions in
-            %             Text; CodeOffsets(tokens.Start) maps them to the source.
+            %     tokens  Scalar struct with the fields Kind, Start, Stop, Partner, and
+            %             SpaceBefore that tokenizeText describes. Start and Stop are
+            %             positions in Text; CodeOffsets(tokens.Start) maps them to the
+            %             source.
             %
             %   Example:
             %       statement = omal.MatlabLexicalScanner.splitStatements("show x(a b) c");
