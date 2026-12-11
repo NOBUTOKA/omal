@@ -89,7 +89,8 @@ classdef SourceBlocks
                 omitted = statements(index).FileOmitsFunctionEnds;
                 if ~isempty(open), obj.Innermost(index) = open(end); end
                 before = numel(kinds);
-                [kinds, ended] = omal.MatlabLexicalScanner.nextBlocks(kinds, text, omitted);
+                [kinds, ended] = omal.MatlabLexicalScanner.nextBlocks( ...
+                    kinds, text, FileOmitsFunctionEnds=omitted);
                 if ended
                     % A function without end ends at the next one, which stands at the enclosing level.
                     open(end) = [];

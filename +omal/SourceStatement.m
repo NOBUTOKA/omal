@@ -114,7 +114,8 @@ classdef SourceStatement
             arguments (Output)
                 blocks (1, :) string
             end
-            blocks = omal.MatlabLexicalScanner.nextBlocks(obj.Blocks, obj.Text, obj.FileOmitsFunctionEnds);
+            blocks = omal.MatlabLexicalScanner.nextBlocks( ...
+                obj.Blocks, obj.Text, FileOmitsFunctionEnds=obj.FileOmitsFunctionEnds);
         end
 
         function tokens = tokens(obj)

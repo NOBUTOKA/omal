@@ -102,7 +102,8 @@ classdef MatlabLexicalScanner
                 commandStart = 0;
                 if argumentStart > 0, commandStart = argumentStart - index + 1; end
                 code = string(buffer(1:last));
-                [after, ended] = omal.MatlabLexicalScanner.nextBlocks(blocks, code, options.FileOmitsFunctionEnds);
+                [after, ended] = omal.MatlabLexicalScanner.nextBlocks( ...
+                    blocks, code, FileOmitsFunctionEnds=options.FileOmitsFunctionEnds);
                 if ended
                     % A function statement that ends the function before it stands at the top of the file.
                     blocks = strings(1, 0);
@@ -119,11 +120,11 @@ classdef MatlabLexicalScanner
             end
         end
 
-        function [blocks, ended] = nextBlocks(blocks, text, fileOmitsFunctionEnds)
+        function [blocks, ended] = nextBlocks(blocks, text, options)
             % nextBlocks Return the blocks open after a statement.
-            %   [blocks, ended] = nextBlocks(blocks, text, fileOmitsFunctionEnds)
-            %   opens or closes a block only where MATLAB does, so "properties(obj)"
-            %   in a function body opens none.
+            %   [blocks, ended] = nextBlocks(blocks, text, Name=Value) opens or
+            %   closes a block only where MATLAB does, so "properties(obj)" in a
+            %   function body opens none.
             %
             %   Arguments:
             %     blocks  String row vector. Kinds of the blocks open before the
@@ -131,14 +132,16 @@ classdef MatlabLexicalScanner
             %             arguments blocks may still open in it, and "function-body"
             %             from its first other statement on.
             %     text    String scalar. Text of one statement, without comments.
-            %     fileOmitsFunctionEnds  Logical scalar, optional. Whether the
-            %             functions of the file omit their end. Default: false.
+            %
+            %   Name-value arguments:
+            %     FileOmitsFunctionEnds  Logical scalar. Whether the functions of the
+            %                            file omit their end. Default: false.
             %
             %   Returns:
             %     blocks  String row vector. Kinds of the blocks open after it.
             %     ended   Logical scalar. Whether the statement is a function
             %             statement that ends the function before it, which happens
-            %             only when fileOmitsFunctionEnds is true.
+            %             only when FileOmitsFunctionEnds is true.
             %
             %   Example:
             %       omal.MatlabLexicalScanner.nextBlocks("function-body", "if x")
@@ -146,7 +149,7 @@ classdef MatlabLexicalScanner
             arguments (Input)
                 blocks (1, :) string
                 text (1, 1) string
-                fileOmitsFunctionEnds (1, 1) logical = false
+                options.FileOmitsFunctionEnds (1, 1) logical = false
             end
             arguments (Output)
                 blocks (1, :) string
@@ -167,7 +170,7 @@ classdef MatlabLexicalScanner
                 blocks(end) = "function-body";
                 top = "function-body";
             end
-            if fileOmitsFunctionEnds && keyword == "function" && isequal(blocks, "function-body")
+            if options.FileOmitsFunctionEnds && keyword == "function" && isequal(blocks, "function-body")
                 % Without end, the next function ends the one before it.
                 blocks = "function";
                 ended = true;
