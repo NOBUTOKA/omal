@@ -113,6 +113,9 @@ Tokens carry no white-space flag; a reader that needs adjacency compares offsets
 - Numbers are tokens in MATLAB's form, including exponent signs, lowercase imaginary suffixes, and hexadecimal and binary literals with a type suffix in either case, as in `0xFFU16`.
 - After an integer's digits, the first dot is its decimal point even before a continuation; an exponent takes no decimal point, so in `1e+2...` the dots are a continuation.
 - A continuation and comments are white space, and a row break inside brackets is a `newline` token.
+- A line comment ends before its line break, which stays a `newline` token; a block comment includes the line break of its closing line.
+- Inside quoted text, a doubled quote is part of the text.
+- Tokens do not decide what brackets build or which white space separates elements; the reader of each statement form decides that.
 
 **Command arguments**
 

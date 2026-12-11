@@ -1,14 +1,13 @@
 classdef MatlabLiteralParser
     % MatlabLiteralParser Parse a conservative non-evaluating literal subset.
-    %   This static utility accepts character and string text, logicals, real
-    %   decimal numbers, allowlisted date-only datetime and on/off values,
-    %   rectangular matrices of one of those element classes, and row cell arrays
-    %   of supported literals. It reads the token list of MatlabLexicalScanner and
-    %   decides that a bracket holds only constants before it splits elements, so
-    %   no binary operation is ever read as a list of elements. The text is
-    %   tokenized once; elements are converted from their token ranges, and the
-    %   numbers of a matrix are converted together. All other expressions are
-    %   rejected so callers can retain them as source-backed text.
+    %   Supported literals:
+    %     - Quoted text, true, false, and real decimal numbers, including Inf
+    %       and NaN
+    %     - Date-only datetime calls such as datetime(2026, 1, 31), and NaT
+    %     - matlab.lang.OnOffSwitchState.on and .off
+    %     - Matrices whose elements share one of those classes
+    %     - Cell arrays of one row whose elements are supported literals
+    %   Everything else, such as 1 + 2 or a variable, is rejected.
     %
     %   Example:
     %       [value, isLiteral] = omal.MatlabLiteralParser.parse("[1 -2]");
@@ -20,7 +19,22 @@ classdef MatlabLiteralParser
 
     methods (Static)
         function [value, isLiteral] = parse(text)
-            % parse Convert a supported MATLAB literal without evaluating source.
+            % parse Read a literal into its value without evaluating it.
+            %   [value, isLiteral] = parse(text) rejects text that is not a supported
+            %   literal by returning false, not by raising an error.
+            %
+            %   Arguments:
+            %     text  String scalar or character vector. MATLAB code of one literal,
+            %           such as "[1 2]" or "'on'". Quotes belong to the code: "on"
+            %           without inner quotes is a name, which is rejected.
+            %
+            %   Returns:
+            %     value      The value. Use it only when isLiteral is true.
+            %     isLiteral  Logical scalar. Whether text is a supported literal.
+            %
+            %   Example:
+            %       [value, isLiteral] = omal.MatlabLiteralParser.parse("[0 10; -5 5]");
+            %       [~, isLiteral] = omal.MatlabLiteralParser.parse("[0 10] + 1")   % false
             arguments (Input)
                 text string
             end
@@ -161,18 +175,17 @@ classdef MatlabLiteralParser
 
         function [ranges, rowIds, classes, isList] = splitElements(source, tokens, first, last, inCell)
             % splitElements Split the tokens inside one bracket into constant elements.
-            %   RANGES has one row per element with its first and last token, and
-            %   ROWIDS numbers the nonempty row of each element. An element is a
-            %   constant, a sign touching the number after it, an allowlisted
-            %   datetime or on/off value, or, inside a cell, a nested bracket. A
-            %   sign starts an element only after the opening bracket, a
-            %   separator, or white space after the previous element, so [1 -2]
-            %   has two elements and [1-2], [1 - 2], and [- 2] are not lists.
-            %   CLASSES holds the matrix element class of each element, as
-            %   elementEnd reports it.
-            %   Elements are separated by a comma or by white space; any other
-            %   token, such as an operator, identifier, or transpose, makes the
-            %   bracket an expression.
+            %   Elements are separated by a comma or white space. Each is one of:
+            %     - A constant, or an allowlisted datetime or on/off value.
+            %     - A sign touching the number after it. The sign must follow the
+            %       opening bracket, a separator, or white space, so [1 -2] has two
+            %       elements and [1-2], [1 - 2], and [- 2] are not lists.
+            %     - Inside a cell, a nested bracket.
+            %   Any other token makes the bracket an expression, and ISLIST is false.
+            %
+            %   RANGES has one row per element with its first and last token, ROWIDS
+            %   numbers the nonempty row of each element, and CLASSES holds its matrix
+            %   element class, as elementEnd reports it.
             arguments (Input)
                 source char
                 tokens (1, 1) struct

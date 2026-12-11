@@ -1,12 +1,29 @@
 classdef LiteralEncoder
     % LiteralEncoder Encode a conservative subset of MATLAB literal values.
-    %   This static utility converts supported in-memory values to reviewable
-    %   MATLAB syntax. It rejects expressions and unsupported types rather than
-    %   evaluating or approximating them.
+    %   It is the counterpart of MatlabLiteralParser: it returns literal text
+    %   for a value and does not write to a file.
+    %
+    %   Example:
+    %       omal.LiteralEncoder.encode({"on", [1 2]})   % "{"on", [1 2]}"
 
     methods (Static)
         function text = encode(value)
-            % encode Convert a supported value to a safe MATLAB literal.
+            % encode Convert a value to MATLAB literal text.
+            %   text = encode(value) raises omal:LiteralEncoder:UnsupportedValue when
+            %   value is not supported.
+            %
+            %   Arguments:
+            %     value  Value to convert, with at most two dimensions: text, a real
+            %            numeric or logical array, a datetime array without times or
+            %            time zones, a scalar matlab.lang.OnOffSwitchState, or a cell
+            %            array that is empty or one row of supported values.
+            %
+            %   Returns:
+            %     text  String scalar. MATLAB code of the literal, quotes included.
+            %
+            %   Example:
+            %       omal.LiteralEncoder.encode([0 10; -5 5])   % "[0 10;-5 5]"
+            %       omal.LiteralEncoder.encode('on')           % "'on'"
             arguments (Input)
                 value
             end
