@@ -184,7 +184,8 @@ Names and attributes are read from the opening statement:
 **Details**
 
 - The parser first decides from tokens that a bracket holds only constants, then splits elements, so a binary operation is never read as a list.
-- An element is a number, quoted text, `true`, `false`, `Inf`, `inf`, `NaN`, `nan`, `NaT`, an on/off value, an allowlisted call, or, inside a cell, a nested bracket or an empty array.
+- An element is a real decimal number, quoted text, `true`, `false`, `Inf`, `inf`, `NaN`, `nan`, `NaT`, an on/off value, an allowlisted call, or, inside a cell, a nested bracket or an empty array.
+- Hexadecimal, binary, and imaginary numbers are tokens but not literals here, so `0x5s8` and `2i` are rejected.
 - Elements are separated by commas or white space, and a comma may end a row (`[1,2,]`).
 - A sign belongs to a number only when it touches it and follows the opening bracket, a separator, or white space: `[1 -2]` has two elements, while `[1-2]`, `[1 - 2]`, and `[- 2]` are rejected.
 - Any other identifier, a transpose, `(`, `@`, `.`, `:`, `~`, or another operator makes the bracket an expression.

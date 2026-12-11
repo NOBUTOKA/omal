@@ -42,7 +42,7 @@ classdef MatlabLiteralParser
             %       [value, isLiteral] = omal.MatlabLiteralParser.parse("[0 10; -5 5]");
             %       [~, isLiteral] = omal.MatlabLiteralParser.parse("[0 10] + 1")   % false
             arguments (Input)
-                text string
+                text (1, 1) string
             end
             arguments (Output)
                 value

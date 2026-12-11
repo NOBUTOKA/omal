@@ -45,7 +45,7 @@ classdef MatlabLexicalScanner
             %       statements = omal.MatlabLexicalScanner.splitStatements("x = 1; y = 2;");
             %       [statements.Text]   % ["x = 1" "y = 2"]
             arguments (Input)
-                source string
+                source (1, 1) string
                 blocks (1, :) string = strings(1, 0)
                 options.FileOmitsFunctionEnds (1, 1) logical = false
             end

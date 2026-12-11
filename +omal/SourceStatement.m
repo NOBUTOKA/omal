@@ -45,7 +45,8 @@ classdef SourceStatement
             %   Arguments:
             %     text         String scalar. Code without comments, not a file name.
             %                  Default: "".
-            %     span         omal.SourceSpan. Range in the source. Default: empty.
+            %     span         Scalar omal.SourceSpan, or empty when unknown. Range in
+            %                  the source. Default: empty.
             %     codeOffsets  Numeric row vector. Source offset of each code unit of
             %                  text, or empty when unknown. Default: empty.
             %     blocks       String row vector. See Blocks. Default: empty.
@@ -58,8 +59,8 @@ classdef SourceStatement
             %   Returns:
             %     obj  Scalar omal.SourceStatement.
             arguments (Input)
-                text string = ""
-                span omal.SourceSpan = omal.SourceSpan.empty
+                text (1, 1) string = ""
+                span omal.SourceSpan {mustBeScalarOrEmpty} = omal.SourceSpan.empty
                 codeOffsets (1, :) double = zeros(1, 0)
                 blocks (1, :) string = strings(1, 0)
                 commandStart (1, 1) double = 0
