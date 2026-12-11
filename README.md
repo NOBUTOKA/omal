@@ -11,7 +11,7 @@ omal splits MATLAB source into statements and tokens, tracks `end`-delimited blo
 omal does not support the following source, and its results for it are unspecified:
 
 - Source with a syntax error. Its statements, tokens, and blocks may differ from anything MATLAB reports.
-- Source that assigns to the names of MATLAB's constants, such as `Inf` or `true`. `MatlabLiteralParser` still reads those names as the constants.
+- Source that redefines the names of MATLAB's constants or classes, such as `Inf` or `int8`. `MatlabLiteralParser` still reads those names as MATLAB's own.
 
 To reject source with a syntax error before reading it, run [`codeIssues`](https://www.mathworks.com/help/matlab/ref/codeissues.html) on its file and reject it when any issue has the severity `error`:
 
