@@ -179,7 +179,7 @@ classdef MatlabLiteralParser
             value = [];
             isLiteral = false;
             if last < first + 3 || tokens.Kind(first + 1) ~= "(" || tokens.Partner(first + 1) ~= last || ...
-                    tokens.Start(first + 1) ~= tokens.Stop(first) + 1
+                    tokens.SpaceBefore(first + 1)
                 return
             end
             className = string(source(tokens.Start(first):tokens.Stop(first)));
@@ -235,7 +235,7 @@ classdef MatlabLiteralParser
             end
             value = [];
             isLiteral = false;
-            if last > first && (~any(tokens.Kind(first) == ["+", "-"]) || tokens.Start(last) ~= tokens.Stop(first) + 1)
+            if last > first && (~any(tokens.Kind(first) == ["+", "-"]) || tokens.SpaceBefore(last))
                 return
             end
             kind = tokens.Kind(last);
@@ -334,7 +334,7 @@ classdef MatlabLiteralParser
                 end
 
                 % A new element must not touch the previous one.
-                if afterElement && tokens.Start(index) == tokens.Stop(index - 1) + 1
+                if afterElement && ~tokens.SpaceBefore(index)
                     return
                 end
                 [stop, className] = omal.MatlabLiteralParser.elementEnd(source, tokens, index, last, inCell);
@@ -386,12 +386,9 @@ classdef MatlabLiteralParser
                 className = "string";
                 return
             end
-            % A token touches the one before it when no white space separates them.
-            starts = tokens.Start;
-            stops = tokens.Stop;
             if kind == "+" || kind == "-"
                 % A sign belongs to the number or Inf/NaN that it touches.
-                if index < last && starts(index + 1) == stops(index) + 1 && (tokens.Kind(index + 1) == "number" || ...
+                if index < last && ~tokens.SpaceBefore(index + 1) && (tokens.Kind(index + 1) == "number" || ...
                         (tokens.Kind(index + 1) == "identifier" && any(strcmp( ...
                         source(tokens.Start(index + 1):tokens.Stop(index + 1)), {'Inf', 'inf', 'NaN', 'nan'}))))
                     stop = index + 1;
@@ -413,14 +410,14 @@ classdef MatlabLiteralParser
                     % Read a dotted name of touching tokens, and the parentheses that touch it;
                     % MATLAB reads "datetime (1)" in a bracket as two elements.
                     stop = index;
-                    while stop + 2 <= last && starts(stop + 1) == stops(stop) + 1 && ...
-                            starts(stop + 2) == stops(stop + 1) + 1 && tokens.Kind(stop + 1) == "." && ...
+                    while stop + 2 <= last && ~any(tokens.SpaceBefore(stop + 1:stop + 2)) && ...
+                            tokens.Kind(stop + 1) == "." && ...
                             tokens.Kind(stop + 2) == "identifier"
                         stop = stop + 2;
                     end
-                    name = string(source(starts(index):stops(stop)));
+                    name = string(source(tokens.Start(index):tokens.Stop(stop)));
                     next = stop + 1;
-                    isCall = next <= last && starts(next) == stops(stop) + 1 && tokens.Kind(next) == "(" && ...
+                    isCall = next <= last && ~tokens.SpaceBefore(next) && tokens.Kind(next) == "(" && ...
                             tokens.Partner(next) > next && tokens.Partner(next) <= last;
                     if isCall, stop = tokens.Partner(next); end
                     if isCall && any(name == ["datetime", "char", "string", omal.MatlabLiteralParser.NumericCalls])

@@ -114,6 +114,33 @@ classdef MatlabLexicalScannerTest < matlab.unittest.TestCase
                 testCase.verifyEqual(scanner("[1" + ending{1} + "2]").Kind, ["[", "number", "newline", "number", "]"]);
             end
         end
+
+        % Guarantee: SpaceBefore tells a sign that starts a matrix element from a binary operator, whatever form the white space or line ending takes.
+        % Failure mode: a reader merges the elements of [1 -2] or splits 1 - 2, because a gap is missed at a comment or continuation, or a line ending is reported as a gap.
+        function tokensReportSpaceBefore(testCase)
+            % tokensReportSpaceBefore Check gaps between tokens, at the start of the text, at line breaks, and in command syntax.
+            scanner = @omal.MatlabLexicalScanner.tokenizeText;
+            rows = "[+1 +0" + newline + " + 0 +1 + 0]";
+            expected = logical([0 0 0 1 0 0 1 1 1 0 1 1 0]);
+            testCase.verifyEqual(scanner(rows).SpaceBefore, expected);
+            testCase.verifyEqual(omal.MatlabLexicalScanner.splitStatements(rows).tokens().SpaceBefore, expected);
+
+            % A continuation is a gap, and leading white space is one before the first token.
+            testCase.verifyEqual(scanner("[1 ... note" + newline + "-2]").SpaceBefore, logical([0 0 1 0 0]));
+            testCase.verifyEqual(scanner(" x").SpaceBefore, true);
+            testCase.verifyEqual(scanner("").SpaceBefore, false(1, 0));
+
+            % Neither the line ending nor what precedes it on the line shows at the row break.
+            for ending = ["", " ", " % note"] + [newline; string([char(13) newline])]
+                for text = ending'
+                    testCase.verifyEqual(scanner("[1" + text + "2]").SpaceBefore, false(1, 5));
+                end
+            end
+
+            % White space separates command arguments.
+            command = omal.MatlabLexicalScanner.splitStatements("show x(a b) c");
+            testCase.verifyEqual(command.tokens().SpaceBefore, [false true true]);
+        end
     end
 end
 
