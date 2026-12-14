@@ -1,6 +1,9 @@
 % omal - A lexer for the MATLAB language
 % Version 1.0.0 11-Dec-2026
 %
+% Entry points
+%   omal                           - Entry points for the usual tasks.
+%
 % Statements and tokens
 %   omal.MatlabLexicalScanner      - Lexical scanner for MATLAB source text.
 %   omal.SourceStatement           - One complete statement in the source.
