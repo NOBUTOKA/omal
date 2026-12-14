@@ -53,9 +53,9 @@ classdef SourceBlocks
     end
 
     methods (Static)
-        function obj = analyze(statements)
+        function blocks = analyze(statements)
             % analyze Find the blocks that statements open and close.
-            %   obj = analyze(statements) starts from the blocks that the first
+            %   blocks = analyze(statements) starts from the blocks that the first
             %   statement records as open before it.
             %
             %   Arguments:
@@ -63,51 +63,51 @@ classdef SourceBlocks
             %                 MatlabLexicalScanner.splitStatements returns them.
             %
             %   Returns:
-            %     obj  Scalar omal.SourceBlocks. Check obj.Valid to see whether every
-            %          block is closed.
+            %     blocks  Scalar omal.SourceBlocks. Check blocks.Valid to see whether
+            %             every block is closed.
             arguments (Input)
                 statements (1, :) omal.SourceStatement
             end
             arguments (Output)
-                obj (1, 1) omal.SourceBlocks
+                blocks (1, 1) omal.SourceBlocks
             end
-            obj = omal.SourceBlocks();
-            obj.Innermost = zeros(1, numel(statements));
+            blocks = omal.SourceBlocks();
+            blocks.Innermost = zeros(1, numel(statements));
             if isempty(statements), return, end
 
             % Blocks open before the first statement have no opening statement.
             kinds = statements(1).Blocks;
             open = zeros(1, 0);
             for kind = kinds
-                obj = obj.addBlock(kind, open, 0, omal.SourceStatement.empty);
-                open(end + 1) = numel(obj.Blocks); %#ok<AGROW>
+                blocks = blocks.addBlock(kind, open, 0, omal.SourceStatement.empty);
+                open(end + 1) = numel(blocks.Blocks); %#ok<AGROW>
             end
 
             % Each statement opens, closes, or leaves the blocks by the scanner's rule.
             for index = 1:numel(statements)
                 text = statements(index).Text;
                 omitted = statements(index).FileOmitsFunctionEnds;
-                if ~isempty(open), obj.Innermost(index) = open(end); end
+                if ~isempty(open), blocks.Innermost(index) = open(end); end
                 before = numel(kinds);
                 [kinds, ended] = omal.MatlabLexicalScanner.nextBlocks( ...
                     kinds, text, FileOmitsFunctionEnds=omitted);
                 if ended
                     % A function without end ends at the next one, which stands at the enclosing level.
                     open(end) = [];
-                    obj.Innermost(index) = 0;
-                    if ~isempty(open), obj.Innermost(index) = open(end); end
-                    obj = obj.addBlock(kinds(end), open, index, statements(index));
-                    obj.OmittedEnds(end) = true;
-                    open(end + 1) = numel(obj.Blocks); %#ok<AGROW>
+                    blocks.Innermost(index) = 0;
+                    if ~isempty(open), blocks.Innermost(index) = open(end); end
+                    blocks = blocks.addBlock(kinds(end), open, index, statements(index));
+                    blocks.OmittedEnds(end) = true;
+                    open(end + 1) = numel(blocks.Blocks); %#ok<AGROW>
                 elseif numel(kinds) > before
-                    obj = obj.addBlock(kinds(end), open, index, statements(index));
-                    obj.OmittedEnds(end) = omitted && kinds(end) == "function" && numel(kinds) == 1;
-                    open(end + 1) = numel(obj.Blocks); %#ok<AGROW>
+                    blocks = blocks.addBlock(kinds(end), open, index, statements(index));
+                    blocks.OmittedEnds(end) = omitted && kinds(end) == "function" && numel(kinds) == 1;
+                    open(end + 1) = numel(blocks.Blocks); %#ok<AGROW>
                 elseif numel(kinds) < before
-                    obj.Blocks(open(end)).Close = index;
+                    blocks.Blocks(open(end)).Close = index;
                     open(end) = [];
-                elseif before == 0 && strtrim(text) == "end" && obj.Unmatched == 0
-                    obj.Unmatched = index;
+                elseif before == 0 && strtrim(text) == "end" && blocks.Unmatched == 0
+                    blocks.Unmatched = index;
                 end
             end
         end
