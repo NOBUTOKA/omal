@@ -28,7 +28,7 @@ Add the folder that contains `+omal` to the MATLAB path:
 addpath("/path/to/omal");
 ```
 
-All classes live in the `omal` namespace, such as `omal.MatlabLexicalScanner`.
+The class `omal` holds the usual entry points, such as `omal.splitStatements`. All other classes live in the `omal` namespace, such as `omal.MatlabLexicalScanner`.
 
 ### Bundling omal with another tool
 
@@ -42,12 +42,13 @@ Before you distribute the tool, note the following:
 - Keep `LICENSE` in the folder. The tool that includes omal must be distributed under terms compatible with omal's [license](#license).
 - If two tools on the MATLAB path each include omal, MATLAB uses the copy that comes first on the path for both.
 
-When the folder is named `omal`, `ver("omal")` reports the version of the copy on the path. `help omal` shows it under any folder name.
+With the folder named `omal`, `ver("omal")` and `help omal` report the version of the copy on the path.
 
 ## What omal provides
 
 | Class | Purpose |
 | --- | --- |
+| `omal` | Entry points for the usual tasks, each calling the class below that implements it; `help omal` lists them |
 | `omal.MatlabLexicalScanner` | Splits source into statements (`splitStatements`) and text into tokens (`tokenizeText`) |
 | `omal.SourceStatement` | One statement: its comment-free text, its range in the source, and how it is read; `tokens()` splits it |
 | `omal.SourceSpan` | A range of code units in the source |
@@ -73,7 +74,7 @@ source = strjoin([
     "    limits = [0 10; ...  upper row"
     "              -5 5];"
     "end"], newline);
-statements = omal.MatlabLexicalScanner.splitStatements(source);
+statements = omal.splitStatements(source);
 [statements.Text]'
 ```
 
@@ -152,7 +153,7 @@ Arguments are split where MATLAB splits them: `show x(a b) c` has the two argume
 ### 5. Track blocks
 
 ```matlab
-blocks = omal.SourceBlocks.analyze(statements);
+blocks = omal.analyzeBlocks(statements);
 blocks.Valid               % true: every block is closed
 struct2table(rmfield(blocks.Blocks, "Attributes"))
 blocks.Innermost
@@ -172,7 +173,7 @@ blocks.Innermost
 ### 6. Read a literal
 
 ```matlab
-[value, isLiteral] = omal.MatlabLiteralParser.parse("[0 10; -5 5]")
+[value, isLiteral] = omal.parseLiteral("[0 10; -5 5]")
 ```
 
 ```text
@@ -187,8 +188,8 @@ isLiteral =
 Anything that would need evaluation is rejected instead of guessed:
 
 ```matlab
-[~, isLiteral] = omal.MatlabLiteralParser.parse("[0 10] + 1")   % isLiteral is false
-omal.LiteralEncoder.encode({"on", [1 2]})                         % "{"on", [1 2]}"
+[~, isLiteral] = omal.parseLiteral("[0 10] + 1")   % isLiteral is false
+omal.encodeLiteral({"on", [1 2]})                  % "{"on", [1 2]}"
 ```
 
 ### 7. Tokenize text that is not a statement
@@ -196,7 +197,7 @@ omal.LiteralEncoder.encode({"on", [1 2]})                         % "{"on", [1 2
 For an expression or an argument list taken from source, use `tokenizeText`. Comments and continuations in the text are skipped:
 
 ```matlab
-expr = omal.MatlabLexicalScanner.tokenizeText("a(1) + ... first term" + newline + "  b'");
+expr = omal.tokenizeText("a(1) + ... first term" + newline + "  b'");
 expr.Kind   % "identifier" "(" "number" ")" "+" "identifier" "transpose"
 ```
 

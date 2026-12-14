@@ -25,6 +25,7 @@ Each section starts with **Conditions to preserve**, the rules a change must not
 
 | Class | Responsibility |
 | --- | --- |
+| [`omal`](../omal.m) | Entry points that forward to the classes below; it holds no reading rules |
 | [`MatlabLexicalScanner`](../+omal/MatlabLexicalScanner.m) | Statement boundaries, block context, and token rules; the only class that decides quoted text, transposes, escaped quotes, and bracket pairs |
 | [`SourceStatement`](../+omal/SourceStatement.m) | One statement and its tokens |
 | [`SourceSpan`](../+omal/SourceSpan.m) | A validated range of code units |
@@ -32,6 +33,8 @@ Each section starts with **Conditions to preserve**, the rules a change must not
 | [`MatlabLiteralParser`](../+omal/MatlabLiteralParser.m) | The conservative literal subset |
 | [`LiteralEncoder`](../+omal/LiteralEncoder.m) | Literal text for supported values |
 | [`PropertyDeclarationSyntax`](../+omal/PropertyDeclarationSyntax.m) | One property declaration |
+
+The class `omal` sits beside the `omal` namespace. A namespace function or class takes precedence over a static method of the same name, so no file in `+omal` may share the name of an `omal` method.
 
 Every list of statements, blocks, or tokens is a row.
 
