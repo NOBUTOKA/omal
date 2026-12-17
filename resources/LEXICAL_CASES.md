@@ -80,7 +80,7 @@ None of these rules applies inside quoted text. Whether a `%` or `...` is inside
 
 ### Line endings
 
-MATLAB ends a line at LF, CR, VT, or FF, and reads CR LF and LF CR each as one line ending.
+MATLAB ends a line at LF, CR, VT, or FF, and reads CR LF and LF CR each as one line ending: a continuation before either pair joins the next line, which two line endings would not.
 
 Each ending is checked against what a line ending must close: a line comment, a command, a continuation, a row, or a line of a block comment.
 
@@ -144,6 +144,36 @@ func([1
 "statements": ["func([12])"],
 "lineEnding": "FF",
 "observed": {"calls": ["func([1;2])"]}
+```
+
+#### crlfIsOneLineEnding
+
+CR LF is one line ending, so the continuation joins the next line.
+
+```matlab
+y = 1 + ...
+2;
+```
+
+```json
+"statements": ["y = 1 +  2"],
+"lineEnding": "CRLF",
+"observed": {"variables": {"y": "3"}}
+```
+
+#### lfcrIsOneLineEnding
+
+LF CR is one line ending, so the continuation joins the next line.
+
+```matlab
+y = 1 + ...
+2;
+```
+
+```json
+"statements": ["y = 1 +  2"],
+"lineEnding": "LFCR",
+"observed": {"variables": {"y": "3"}}
 ```
 
 #### crlfBlockComment
@@ -396,7 +426,7 @@ Two characters break this rule. A single quote is a transpose or opens quoted te
 
 The previous token, white space before the character, the characters after it, and whether a statement starts there decide which. A wrong decision moves the end of the statement.
 
-White space has no token of its own, yet it still decides how the tokens combine.
+White space has no token of its own, yet it still decides how the tokens combine; see [White space between tokens](#white-space-between-tokens).
 
 ### Quotes after an operand
 
@@ -439,9 +469,9 @@ y = b.';
 ```
 
 ```json
-"given": "b = [1 2 3];",
+"given": "b = [1i 2 3];",
 "tokens": ["identifier", "=", "identifier", ".", "transpose"],
-"observed": {"variables": {"y": "[1;2;3]"}}
+"observed": {"variables": {"y": "[0+1i;2;3]"}}
 ```
 
 #### transposeAfterNumber
@@ -751,13 +781,28 @@ y = 0b1S8 - 2;
 "observed": {"variables": {"y": "-1"}}
 ```
 
+### White space between tokens
+
+Inside brackets, white space before a sign and none after it makes the sign start an element. The tokens are the same either way.
+
+#### whiteSpaceDecidesElements
+
+```matlab
+y = [1 -2, 1 - 2];
+```
+
+```json
+"tokens": ["identifier", "=", "[", "number", "-", "number", ",", "number", "-", "number", "]"],
+"observed": {"variables": {"y": "[1 -2 -1]"}}
+```
+
 ## Choosing command syntax
 
 [MATLAB's documentation](https://www.mathworks.com/help/matlab/matlab_prog/command-vs-function-syntax.html) gives four rules: an equals sign makes an assignment; a name followed by an opening parenthesis is a function call; white space after the name but not after an operator makes command syntax; and white space on both sides of an operator, or on neither, makes an operation.
 
 These rules hold in the simplest cases. What follows the operator, where the equals sign stands, and which block is open also decide the syntax.
 
-The choice depends on the text and the innermost open block, not on whether the first name is a variable. It is made before the end of the statement is known, because command syntax ends a statement where function syntax does not.
+The choice depends on the text and the innermost open block, not on whether the first name is a variable; see [variableBeforeTouchingOperator](#variablebeforetouchingoperator). It is made before the end of the statement is known, because command syntax ends a statement where function syntax does not.
 
 Directly inside a class-level block a statement never uses command syntax; see [Declaration context](#declaration-context). A body attached to its control header never does either; see [Bodies attached to their header](#bodies-attached-to-their-header).
 
@@ -781,19 +826,35 @@ func ==1
 "observed": {"calls": ["func('-1')", "func('./1')", "func('==1')"]}
 ```
 
+#### variableBeforeTouchingOperator
+
+A variable as the first name does not change the choice. MATLAB reads command syntax, which it rejects for a variable, instead of the subtraction `q - 1`.
+
+```matlab
+q -1
+```
+
+```json
+"given": "q = 5;",
+"statements": ["q -1"],
+"commands": [true],
+"observed": {"error": "(syntax error)"}
+```
+
 #### expressionAroundSpacedOperator
 
 White space on both sides of a binary operator makes function syntax.
 
 ```matlab
-func - 1
-func == 1
+v - 1
+v == 1
 ```
 
 ```json
-"statements": ["func - 1", "func == 1"],
+"given": "v = 5;",
+"statements": ["v - 1", "v == 1"],
 "commands": [false, false],
-"observed": {"error": "MATLAB:TooManyOutputs"}
+"observed": {"output": "ans = 4\nans = logical 0", "variables": {"ans": "false"}}
 ```
 
 #### commandBeforeLineEndOperator
@@ -1281,6 +1342,20 @@ func a)func, disp(456)
 "statements": "func a)func, disp(456)",
 "commands": true,
 "observed": {"calls": ["func('a)func, disp(456)')"]}
+```
+
+#### semicolonAtNegativeDepth
+
+Below depth zero, a semicolon still ends the command.
+
+```matlab
+func a); disp(456)
+```
+
+```json
+"statements": ["func a)", "disp(456)"],
+"commands": [true, false],
+"observed": {"calls": ["func('a)')"], "output": "   456"}
 ```
 
 #### separatorAfterContinuation
@@ -1957,13 +2032,21 @@ end
 
 #### superclassCallCondition
 
+After a name, `@` continues the condition as a call to a superclass method. MATLAB accepts the class, which it would not if the body started at `@`.
+
 ```matlab
-if f@SuperProbe(obj), v=7; end
+classdef SuperCallCase < handle
+methods
+function delete(obj)
+if delete@handle(obj), v=7; end
+end
+end
+end
 ```
 
 ```json
-"statements": ["if f@SuperProbe(obj)", "v=7", "end"],
-"observed": {"error": "(syntax error)"}
+"statements": ["classdef SuperCallCase < handle", "methods", "function delete(obj)", "if delete@handle(obj)", "v=7", "end", "end", "end", "end"],
+"observed": {}
 ```
 
 ### Indexes and groups in conditions
@@ -2093,7 +2176,7 @@ end
 
 ### switch and case
 
-A switch value ends before `case` or `otherwise`. A case value ends at a separator or a line break; unlike an `if` condition, it does not end before a body on the same line.
+A switch value ends before `case` or `otherwise`. A case value ends at a separator or a line break.
 
 #### switchValueEndsBeforeCase
 
@@ -2107,19 +2190,6 @@ switch 1 otherwise a2=1; end
 ```json
 "statements": ["switch 1", "case 1", "a1=1", "end", "switch 1", "otherwise", "a2=1", "end"],
 "observed": {"variables": {"a1": "1", "a2": "1"}}
-```
-
-#### caseValueEndsAtSeparator
-
-A case value ends only at a separator, so a body after it without one belongs to the value.
-
-```matlab
-switch 1; case 1 a=1; end
-```
-
-```json
-"statements": ["switch 1", "case 1 a=1", "end"],
-"observed": {"error": "(syntax error)"}
 ```
 
 #### headerBracketComment
@@ -2165,16 +2235,18 @@ Value double = [1
 
 #### executableContext
 
+Outside declarations, similar text is a command, which ends at the line break although a bracket is open.
+
 ```matlab
 Value double = [1
-2]
+disp 2]
 ```
 
 ```json
 "probeFunctions": ["Value"],
-"statements": ["Value double = [1", "2]"],
-"commands": [true, false],
-"observed": {"error": "(syntax error)"}
+"statements": ["Value double = [1", "disp 2]"],
+"commands": [true, true],
+"observed": {"calls": ["Value('double', '=', '[1')"], "output": "2]"}
 ```
 
 ### Class blocks
