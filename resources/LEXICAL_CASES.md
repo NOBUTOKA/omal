@@ -2,7 +2,7 @@
 
 This document states how MATLAB reads source text: where lines, comments, and tokens begin and end, when a statement uses command syntax, where statements end, and which blocks are open around each statement.
 
-MATLAB publishes no complete grammar, so each rule here is inferred from what MATLAB does and is followed by the cases that show it. omal's rules in [ARCHITECTURE.md](../doc/ARCHITECTURE.md) are stated from them, and omal's tests check its reading against every case.
+MATLAB publishes no complete grammar, so each rule here is inferred from what MATLAB does and is followed by the cases that show it. [ARCHITECTURE.md](../doc/ARCHITECTURE.md) describes how omal records its reading, and omal's tests check that reading against every case.
 
 - [Reading a case](#reading-a-case)
 - [How the rules interact](#how-the-rules-interact)
