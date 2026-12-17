@@ -457,6 +457,23 @@ func("foo")
 "observed": {"error": "MATLAB:UndefinedFunction"}
 ```
 
+#### keywordArgumentClosesNothing
+
+A keyword that is a command argument does not close the block around it.
+
+```matlab
+if true
+disp end
+end
+```
+
+```json
+"statements": ["if true", "disp end", "end"],
+"commands": [false, true, false],
+"blocks": ["", "if", "if"],
+"observed": {"output": "end"}
+```
+
 ### An equals sign after a member or brace
 
 Before .name or {, an equals sign later on the line outside quotes and brackets selects function syntax.
@@ -1819,6 +1836,23 @@ y = 2./[1 4];
 ```json
 "tokens": ["identifier", "=", "number", "./", "[", "number", "number", "]"],
 "observed": {"variables": {"y": "[2 0.5]"}}
+```
+
+### Exponent letters
+
+Either `e` or `d` starts the exponent of a number.
+
+#### exponentLetterD
+
+`d` marks an exponent as `e` does.
+
+```matlab
+y = 1d-2i;
+```
+
+```json
+"tokens": ["identifier", "=", "number"],
+"observed": {"variables": {"y": "0+0.01i"}}
 ```
 
 ### Integer literals
