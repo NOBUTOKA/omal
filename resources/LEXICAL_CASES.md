@@ -1,15 +1,30 @@
 # Lexical cases
 
-These cases record how MATLAB reads source text: where statements end, when a statement uses command syntax, and which blocks are open around each statement. omal's rules in [ARCHITECTURE.md](../doc/ARCHITECTURE.md) are stated from them, and omal's tests check its reading against every case.
+This document states how MATLAB reads source text: where lines, comments, and tokens begin and end, when a statement uses command syntax, where statements end, and which blocks are open around each statement.
+
+MATLAB publishes no complete grammar, so each rule here is inferred from what MATLAB does and is followed by the cases that show it. omal's rules in [ARCHITECTURE.md](../doc/ARCHITECTURE.md) are stated from them, and omal's tests check its reading against every case.
+
+- [Reading a case](#reading-a-case)
+- [How the rules interact](#how-the-rules-interact)
+- [Lines and comments](#lines-and-comments)
+- [Tokens in function syntax](#tokens-in-function-syntax)
+- [Choosing command syntax](#choosing-command-syntax)
+- [Command arguments](#command-arguments)
+- [Control headers](#control-headers)
+- [Blocks and context](#blocks-and-context)
+- [Checking the cases in MATLAB](#checking-the-cases-in-matlab)
+- [Writing a case](#writing-a-case)
 
 ## Reading a case
 
 Each case has a name, a `matlab` block with the source, and a `json` block with the reading expected from it. The `json` block lists the members of one JSON object without the enclosing braces.
 
-- `func` stands for any function that is not a keyword. It is reserved for that role; a case that needs a variable uses another name.
+- `func` stands for any function that is not a keyword; the probe defines it to record its calls. A case that needs an ordinary variable uses another name. Some cases bind `func` itself as a variable, to tell an assignment or declaration apart from a call.
 - The source is the exact text between the fences, without the line break before the closing fence. White space at the start and end of its lines is part of it.
 
-A case is a statement case or a token case. A statement case has a `statements` field and checks how the source is split into statements. A token case has a `tokens` or `arguments` field instead; its source is one statement, and the case checks its tokens or command arguments. A case cannot have fields of both kinds. A field that is absent is not checked.
+A case is a statement case or a token case. A statement case has a `statements` field and checks how the source is split into statements.
+
+A token case has a `tokens` or `arguments` field instead; its source is one statement, and the case checks its tokens or command arguments. A case cannot have fields of both kinds. A field that is absent is not checked.
 
 A statement case has these fields:
 
@@ -23,7 +38,7 @@ A statement case has these fields:
 | `attached` | Whether each statement is a control body that touches its header |
 | `given` | Statements that set the variables the case reads before it runs; omal does not read them |
 | `probeFunctions` | Names the case calls as functions; the probe defines each to record its calls, as it does `func` |
-| `observed` | What running the case in MATLAB did: the calls to `func` and the names in `probeFunctions`, the command window output with each variable display on one line and without blank lines, the variables the case bound or changed with their values as MATLAB text, and the identifier of the error that stopped it |
+| `observed` | What [probeLexicalCases](../tools/probeLexicalCases.m) observed in MATLAB: the calls to `func` and the names in `probeFunctions`, the command window output with each variable display on one line and without blank lines, the variables the case bound or changed with their values as MATLAB text, and the identifier of the error that stopped it. A source that MATLAB's code analyzer rejects is not run and records `(syntax error)`, which does not tell where MATLAB split it. A case that opens class-level blocks records the properties its class defines. |
 | `fileOmitsFunctionEnds` | `true` when the source is a function file that omits the end of every function; the probe runs it as a file of its own, and omal reads it with `FileOmitsFunctionEnds=true` |
 | `lineEnding` | The code units of every line break of the source: `CRLF`, `LFCR`, `CR`, `VT`, or `FF`; the source is shown with plain line breaks |
 
@@ -34,22 +49,214 @@ A token case has these fields, besides `given`, `probeFunctions`, and `observed`
 | `tokens` | The `Kind` of each token, in order |
 | `arguments` | The source text of each command argument, as its token spans it; the values MATLAB passes are in `observed` |
 
-## Checking the cases in MATLAB
+## How the rules interact
 
-[probeLexicalCases](../tools/probeLexicalCases.m) runs every case in MATLAB, with `func` defined to record its arguments, and compares what happens with the `observed` field of the case. Run it when a new MATLAB release is supported. It executes the sources of this file, and one case runs `echo` in the shell.
+The rules in the following chapters depend on each other: reading one part of a statement often requires knowing how another part is read. They depend both on the context established so far and on the characters that follow.
 
-## Writing a case
+- How a quote or dot is read decides where a statement ends, as in `@()'a;b'`.
+- Where a statement starts decides how a quote after it is read, as in `if'('`.
+- Whether a statement uses command syntax decides how the rest of it is read.
+- Whether a statement may use command syntax depends on the blocks open around it, and those blocks are opened and closed by statements.
 
-- A case shows one behavior, and its section says which behavior.
-- A case must tell MATLAB's reading apart from the readings it could be mistaken for. For example, a transpose is shown on a value whose transpose has another size.
+The table names the context that the source before a character establishes. The later chapters state their rules in its terms, together with the characters that each rule looks ahead to.
 
-## Statements
+| What the source before has established | What it decides |
+| --- | --- |
+| The innermost open block | Whether a statement may use command syntax, and what `end` closes |
+| Whether a statement starts here | Whether a keyword is read, and whether a quote opens text |
+| Whether the statement uses command syntax | Which tokenizing rules apply to the rest of it |
+| The bracket depth in function syntax | Whether a line break ends the statement, and whether white space can separate elements |
+| The bracket depth in command syntax | Whether a comma ends the command, whether white space splits an argument, and whether a quote opens text |
+| The previous token, and whether white space follows it | Whether a quote is a transpose or opens text, what a dot belongs to, and whether a control condition continues |
+| Whether a bracket closes the parameters of an anonymous function | Whether a quote after it opens text |
+
+Only the innermost block has been seen to matter; no case so far depends on an outer one.
+
+## Lines and comments
+
+This chapter covers how the source divides into lines and which text does not count as code. As a general rule, a line break ends a statement, `%` starts a comment that runs to the end of its line, `...` joins the next line to this one, and `%{` and `%}` enclose lines that MATLAB skips.
+
+None of these rules applies inside quoted text. Whether a `%` or `...` is inside text depends on how the quotes before it were read, as [Quotes](#quotes-after-an-operand) and [Command arguments](#command-arguments) describe. The rest of this chapter assumes that the characters it discusses are outside text.
+
+### Line endings
+
+MATLAB ends a line at LF, CR, VT, or FF, and reads CR LF and LF CR each as one line ending.
+
+Each ending is checked against what a line ending must close: a line comment, a command, a continuation, a row, or a line of a block comment.
+
+#### crEndsCommentAndCommand
+
+CR alone ends a line comment and a command.
+
+```matlab
+func a % c
+func b
+```
+
+```json
+"statements": ["func a", "func b"],
+"commands": [true, true],
+"lineEnding": "CR",
+"observed": {"calls": ["func('a')", "func('b')"]}
+```
+
+#### vtEndsCommentAndCommand
+
+VT ends a line comment and a command.
+
+```matlab
+func a % c
+func b
+```
+
+```json
+"statements": ["func a", "func b"],
+"commands": [true, true],
+"lineEnding": "VT",
+"observed": {"calls": ["func('a')", "func('b')"]}
+```
+
+#### vtEndsContinuation
+
+VT ends the text a continuation ignores, so the statement continues on the next line.
+
+```matlab
+func(1 + ... c
+2)
+```
+
+```json
+"statements": ["func(1 +  2)"],
+"lineEnding": "VT",
+"observed": {"calls": ["func(3)"]}
+```
+
+#### ffBreaksRow
+
+FF inside brackets separates rows.
+
+```matlab
+func([1
+2])
+```
+
+```json
+"statements": ["func([12])"],
+"lineEnding": "FF",
+"observed": {"calls": ["func([1;2])"]}
+```
+
+#### crlfBlockComment
+
+CR LF delimits the lines of a block comment.
+
+```matlab
+%{
+func x
+%}
+func after
+```
+
+```json
+"statements": ["func after"],
+"lineEnding": "CRLF",
+"observed": {"calls": ["func('after')"]}
+```
+
+#### lfcrBlockComment
+
+LF CR delimits the lines of a block comment.
+
+```matlab
+%{
+func x
+%}
+func after
+```
+
+```json
+"statements": ["func after"],
+"lineEnding": "LFCR",
+"observed": {"calls": ["func('after')"]}
+```
+
+#### crBlockComment
+
+CR alone delimits the lines of a block comment.
+
+```matlab
+%{
+func x
+%}
+func after
+```
+
+```json
+"statements": ["func after"],
+"lineEnding": "CR",
+"observed": {"calls": ["func('after')"]}
+```
+
+#### ffBlockComment
+
+FF delimits the lines of a block comment.
+
+```matlab
+%{
+func x
+%}
+func after
+```
+
+```json
+"statements": ["func after"],
+"lineEnding": "FF",
+"observed": {"calls": ["func('after')"]}
+```
+
+### Line comments and continuations
+
+A line comment and a continuation both hide the rest of their line. They differ in what they do with the line break that follows: a comment leaves it in place, so it still ends the statement or separates rows, while a continuation removes it and reads as one space.
+
+Where a continuation can start after a number is a question of how the number is read; see [Continuations after numbers](#continuations-after-numbers). In command syntax a continuation also ends an argument and resets the bracket depth; see [Command arguments](#command-arguments).
+
+#### continuationInBrackets
+
+Text after a continuation is ignored, quotes included, and the line break is not a row break.
+
+```matlab
+y = [1 ... it's
+ 2];
+```
+
+```json
+"tokens": ["identifier", "=", "[", "number", "number", "]"],
+"observed": {"variables": {"y": "[1 2]"}}
+```
+
+#### lineCommentInBrackets
+
+A line comment hides the text after it, and its line break separates rows.
+
+```matlab
+y = [1 % x(1)
+ 2];
+```
+
+```json
+"tokens": ["identifier", "=", "[", "number", "newline", "number", "]"],
+"observed": {"variables": {"y": "[1;2]"}}
+```
 
 ### Block comments
 
-Block comments open and close only on lines of their own, nest, and hide whole lines.
+`%{` and `%}` open and close a block comment only when each is alone on its line, apart from white space. Block comments nest. A block comment hides whole lines: it runs from the start of the `%{` line through the line break that ends the `%}` line.
+
+The line break before `%{` belongs to the preceding line, so what that line does with it decides what happens: it ends a statement, separates rows, or is removed by a continuation.
 
 #### ownLineBlockComment
+
+Delimiters on lines of their own hide the lines between them.
 
 ```matlab
 func a
@@ -64,7 +271,25 @@ func after
 "observed": {"calls": ["func('a')", "func('after')"]}
 ```
 
+#### indentedDelimiters
+
+White space around a delimiter does not stop it from being alone on its line.
+
+```matlab
+  %{  
+func x
+	%}	
+func after
+```
+
+```json
+"statements": ["func after"],
+"observed": {"calls": ["func('after')"]}
+```
+
 #### midLineBlockOpenIsLineComment
+
+`%{` after code is a line comment, so the next line is code.
 
 ```matlab
 disp(1); %{
@@ -76,7 +301,26 @@ func next
 "observed": {"calls": ["func('next')"], "output": "     1"}
 ```
 
+#### closeWithTextStaysInComment
+
+`%}` followed by text does not close the comment.
+
+```matlab
+%{
+%} still
+func x
+%}
+func after
+```
+
+```json
+"statements": ["func after"],
+"observed": {"calls": ["func('after')"]}
+```
+
 #### nestedBlockComment
+
+Each `%{` needs its own `%}`.
 
 ```matlab
 %{
@@ -93,51 +337,9 @@ func after
 "observed": {"calls": ["func('after')"]}
 ```
 
-#### closeWithTextStaysInComment
-
-```matlab
-%{
-%} still
-func x
-%}
-func after
-```
-
-```json
-"statements": ["func after"],
-"observed": {"calls": ["func('after')"]}
-```
-
-#### indentedDelimiters
-
-```matlab
-  %{  
-func x
-	%}	
-func after
-```
-
-```json
-"statements": ["func after"],
-"observed": {"calls": ["func('after')"]}
-```
-
-#### crlfBlockComment
-
-```matlab
-%{
-func x
-%}
-func after
-```
-
-```json
-"statements": ["func after"],
-"lineEnding": "CRLF",
-"observed": {"calls": ["func('after')"]}
-```
-
 #### blockCommentInsideBrackets
+
+Inside brackets, the lines around a block comment stay separate rows.
 
 ```matlab
 x = [1
@@ -152,7 +354,26 @@ x = [1
 "observed": {"variables": {"x": "[1;3]"}}
 ```
 
+#### blockCommentInBrackets
+
+A `%{` after code starts a line comment. The block comment on the following lines keeps the rows around it separate.
+
+```matlab
+y = [1 %{ x
+%{
+fake(2)
+%}
+2];
+```
+
+```json
+"tokens": ["identifier", "=", "[", "number", "newline", "number", "]"],
+"observed": {"variables": {"y": "[1;2]"}}
+```
+
 #### continuationAcrossBlockComment
+
+A continuation before a block comment joins the line after the comment.
 
 ```matlab
 y = 1 + ...
@@ -167,154 +388,378 @@ func x
 "observed": {"variables": {"y": "3"}}
 ```
 
-### Line endings
+## Tokens in function syntax
 
-MATLAB ends a line at LF, CR, VT, or FF, and reads CR LF and LF CR each as one line ending. Every ending closes comments, continuations, rows, and command arguments as LF does, and delimits the lines of block comments.
+As a general rule, a statement in function syntax splits into names, numbers, quoted text, and operators as in most languages, and white space only separates them.
 
-#### crBlockComment
+Two characters break this rule. A single quote is a transpose or opens quoted text, and a dot is a decimal point, part of an operator, part of a continuation, or a member access.
+
+The previous token, white space before the character, the characters after it, and whether a statement starts there decide which. A wrong decision moves the end of the statement.
+
+White space has no token of its own, yet it still decides how the tokens combine.
+
+### Quotes after an operand
+
+A single quote that touches an operand or another transpose is a transpose, and a dot right before it makes the nonconjugate transpose `.'`. After white space, or after an operator that needs another operand, a quote opens text.
+
+#### transposeAfterName
+
+A quote right after a name transposes it rather than opening text.
 
 ```matlab
-%{
-func x
-%}
-func after
+y = a';
 ```
 
 ```json
-"statements": ["func after"],
-"lineEnding": "CR",
-"observed": {"calls": ["func('after')"]}
+"given": "a = [1 2 3];",
+"tokens": ["identifier", "=", "identifier", "transpose"],
+"observed": {"variables": {"y": "[1;2;3]"}}
 ```
 
-#### crEndsCommentAndCommand
+#### repeatedTranspose
+
+A quote after a transpose is another transpose.
 
 ```matlab
-func a % c
-func b
+y = a'';
 ```
 
 ```json
-"statements": ["func a", "func b"],
-"commands": [true, true],
-"lineEnding": "CR",
-"observed": {"calls": ["func('a')", "func('b')"]}
+"given": "a = [1 2 3];",
+"tokens": ["identifier", "=", "identifier", "transpose", "transpose"],
+"observed": {"variables": {"y": "[1 2 3]"}}
 ```
 
-#### lfcrBlockComment
+#### dotTranspose
 
-LF CR is one line ending, so the line after it starts with `%{`.
+A dot before the quote makes the nonconjugate transpose.
 
 ```matlab
-%{
-func x
-%}
-func after
+y = b.';
 ```
 
 ```json
-"statements": ["func after"],
-"lineEnding": "LFCR",
-"observed": {"calls": ["func('after')"]}
+"given": "b = [1 2 3];",
+"tokens": ["identifier", "=", "identifier", ".", "transpose"],
+"observed": {"variables": {"y": "[1;2;3]"}}
 ```
 
-#### vtEndsCommentAndCommand
+#### transposeAfterNumber
+
+A number is an operand, so `.'` after its digits transposes it rather than opening text.
 
 ```matlab
-func a % c
-func b
+y = [1.' 2];
 ```
 
 ```json
-"statements": ["func a", "func b"],
-"commands": [true, true],
-"lineEnding": "VT",
-"observed": {"calls": ["func('a')", "func('b')"]}
+"tokens": ["identifier", "=", "[", "number", ".", "transpose", "number", "]"],
+"observed": {"variables": {"y": "[1 2]"}}
 ```
 
-#### vtEndsContinuation
+#### transposesAroundOperator
+
+A quote after a name transposes it on each side of an operator.
 
 ```matlab
-func(1 + ... c
-2)
+y = a'+b';
 ```
 
 ```json
-"statements": ["func(1 +  2)"],
-"lineEnding": "VT",
-"observed": {"calls": ["func(3)"]}
+"given": "a = [1 2]; b = [3 4];",
+"tokens": ["identifier", "=", "identifier", "transpose", "+", "identifier", "transpose"],
+"observed": {"variables": {"y": "[4;6]"}}
 ```
 
-#### ffBlockComment
+#### textAfterSpaceInBrackets
+
+Inside brackets, a quote after white space opens text, so the quotes do not transpose `'a'`.
 
 ```matlab
-%{
-func x
-%}
-func after
+y = ['a' '('];
 ```
 
 ```json
-"statements": ["func after"],
-"lineEnding": "FF",
-"observed": {"calls": ["func('after')"]}
+"tokens": ["identifier", "=", "[", "characters", "characters", "]"],
+"observed": {"variables": {"y": "'a('"}}
 ```
 
-#### ffBreaksRow
+#### transposeThenTextInBrackets
+
+The first quote touches `a` and transposes it; the next one follows white space and opens text.
 
 ```matlab
-func([1
-2])
+y = [a' 'b'];
 ```
 
 ```json
-"statements": ["func([12])"],
-"lineEnding": "FF",
-"observed": {"calls": ["func([1;2])"]}
+"given": "a = 'x';",
+"tokens": ["identifier", "=", "[", "identifier", "transpose", "characters", "]"],
+"observed": {"variables": {"y": "'xb'"}}
 ```
 
-### Command arguments across lines
+#### textAfterNameInBrackets
 
-Command arguments do not open brackets or double-quoted text across lines.
-
-#### commandOpenParenthesis
+A quote after white space opens text even when a name comes before it.
 
 ```matlab
-disp a(b
-func x
+y = [a 'b'];
 ```
 
 ```json
-"statements": ["disp a(b", "func x"],
-"commands": [true, true],
-"observed": {"calls": ["func('x')"], "output": "a(b"}
+"given": "a = 'x';",
+"tokens": ["identifier", "=", "[", "identifier", "characters", "]"],
+"observed": {"variables": {"y": "'xb'"}}
 ```
 
-#### commandDoubleQuote
+#### transposesWithoutSpaceInBrackets
+
+Each quote touches a name and transposes it, so no text opens between the quotes.
 
 ```matlab
-disp a"b
-func x
+y = [a',b'];
 ```
 
 ```json
-"statements": ["disp a\"b", "func x"],
-"commands": [true, true],
-"observed": {"calls": ["func('x')"], "output": "a\"b"}
+"given": "a = [1 2]; b = [3 4];",
+"tokens": ["identifier", "=", "[", "identifier", "transpose", ",", "identifier", "transpose", "]"],
+"observed": {"variables": {"y": "[1 3;2 4]"}}
 ```
 
-#### commandClosingBrackets
+### Quotes after keywords
+
+A keyword that starts a statement is not an operand, so a quote right after it opens text; end inside an index is one.
+
+#### quoteAfterKeywordOpensText
+
+A keyword is not an operand, so a quote right after it opens text.
 
 ```matlab
-disp ]
-disp }
-func .5
+if'(' disp a(b
+end
 ```
 
 ```json
-"statements": ["disp ]", "disp }", "func .5"],
-"commands": [true, true, true],
-"observed": {"calls": ["func('.5')"], "output": "]\n}"}
+"statements": ["if'('", "disp a(b", "end"],
+"commands": [false, true, false],
+"observed": {"output": "a(b"}
 ```
+
+#### quoteAfterKeywordInSameLineBody
+
+A control body on its header's line starts a statement, so a keyword there is not an operand either.
+
+```matlab
+if true if'a;b', func(1); end; end
+```
+
+```json
+"statements": ["if true", "if'a;b'", "func(1)", "end", "end"],
+"commands": [false, false, false, false, false],
+"observed": {"calls": ["func(1)"]}
+```
+
+#### endInIndexIsOperand
+
+`end` inside an index is an operand, so a quote after it transposes.
+
+```matlab
+marker = 456;
+a = 1; if a(end'), marker = 7; end
+```
+
+```json
+"statements": ["marker = 456", "a = 1", "if a(end')", "marker = 7", "end"],
+"commands": [false, false, false, false, false],
+"observed": {"variables": {"a": "1", "marker": "7"}}
+```
+
+### Anonymous functions
+
+The parameter list of an anonymous function is not an operand: a quote right after it opens text, and in a control header the body of the function follows it.
+
+#### quoteAfterParametersOpensText
+
+```matlab
+f = @()'a;b'; func(f())
+```
+
+```json
+"statements": ["f = @()'a;b'", "func(f())"],
+"commands": [false, false],
+"observed": {"calls": ["func('a;b')"], "variables": {"f": "@()'a;b'"}}
+```
+
+#### quoteAfterSpacedParameters
+
+White space between `@` and the parameter list keeps it a parameter list.
+
+```matlab
+f = @ (x)'a;b'; func(f(1))
+```
+
+```json
+"statements": ["f = @ (x)'a;b'", "func(f(1))"],
+"commands": [false, false],
+"observed": {"calls": ["func('a;b')"], "variables": {"f": "@(x)'a;b'"}}
+```
+
+#### functionBodyInHeader
+
+A number after the parameter list is the body of the function, not the body of the loop.
+
+```matlab
+for f = @()42, func(f()); end
+```
+
+```json
+"statements": ["for f = @()42", "func(f())", "end"],
+"commands": [false, false, false],
+"observed": {"calls": ["func(42)"], "variables": {"f": "@()42"}}
+```
+
+#### textAfterParameters
+
+```matlab
+y = @()'it''s';
+```
+
+```json
+"tokens": ["identifier", "=", "@", "(", ")", "characters"],
+"observed": {"variables": {"y": "@()'it''s'"}}
+```
+
+### Dots in numbers
+
+In a number that has no decimal point or exponent yet, a dot after the digits is its decimal point, even when another dot follows. A dot that starts an element-wise operator or a transpose is not part of the number, and a dot after a decimal part or an exponent ends the number.
+
+#### dotBeforeExponent
+
+The dot of `1.e2` and the sign and suffix of `.5e-1i` stay in their numbers.
+
+```matlab
+y = 1.e2 + .5e-1i;
+```
+
+```json
+"tokens": ["identifier", "=", "number", "+", "number"],
+"observed": {"variables": {"y": "100+0.05i"}}
+```
+
+#### decimalPointBeforeDot
+
+The first dot after `2` is its decimal point, so the second starts `.^` and the power is element-wise. Reading the first dot as part of an operator would leave `..^`, which MATLAB does not accept.
+
+```matlab
+y = 2..^[1 2];
+```
+
+```json
+"tokens": ["identifier", "=", "number", ".^", "[", "number", "number", "]"],
+"observed": {"variables": {"y": "[2 4]"}}
+```
+
+#### dotBeforeElementwiseDivision
+
+The dot after `2` starts `./`, so the division is element-wise.
+
+```matlab
+y = 2./[1 4];
+```
+
+```json
+"tokens": ["identifier", "=", "number", "./", "[", "number", "number", "]"],
+"observed": {"variables": {"y": "[2 0.5]"}}
+```
+
+### Continuations after numbers
+
+After the integer digits of a number, the first dot is its decimal point even when a continuation follows, so a continuation there takes four dots. After an exponent, three dots suffice.
+
+#### continuationAfterNumberDot
+
+Wrapped in anonymous functions, the source MATLAB keeps after removing the continuation shows the difference: `1.` keeps one dot after four dots, and `1` keeps none after a space and three dots. With three dots right after the digits, the first is the decimal point and the two left are a syntax error.
+
+```matlab
+f = @()[1....
+2];
+g = @()[1 ...
+2];
+```
+
+```json
+"statements": ["f = @()[1. 2]", "g = @()[1  2]"],
+"terminated": [true, true],
+"observed": {"variables": {"f": "@()[1. ,2]", "g": "@()[1,2]"}}
+```
+
+#### continuationAfterExponent
+
+An exponent takes no decimal point, so three dots after its digits are a continuation, also after an exponent sign.
+
+```matlab
+f = @()[1e+2...
+2];
+```
+
+```json
+"statements": ["f = @()[1e+2 2]"],
+"terminated": [true],
+"observed": {"variables": {"f": "@()[1e+2,2]"}}
+```
+
+### Exponent letters
+
+Either `e` or `d` starts the exponent of a number.
+
+#### exponentLetterD
+
+`d` marks an exponent as `e` does.
+
+```matlab
+y = 1d-2i;
+```
+
+```json
+"tokens": ["identifier", "=", "number"],
+"observed": {"variables": {"y": "0+0.01i"}}
+```
+
+### Integer literals
+
+A hexadecimal or binary literal keeps its type suffix in either case. Without the suffix each literal would be `uint8`, which saturates at 255 and 0.
+
+#### uppercaseIntegerSuffix
+
+```matlab
+y = 0xFFU16 * 0xFFU16;
+```
+
+```json
+"tokens": ["identifier", "=", "number", "*", "number"],
+"observed": {"variables": {"y": "65025"}}
+```
+
+#### signedUppercaseSuffix
+
+```matlab
+y = 0b1S8 - 2;
+```
+
+```json
+"tokens": ["identifier", "=", "number", "-", "number"],
+"observed": {"variables": {"y": "-1"}}
+```
+
+## Choosing command syntax
+
+[MATLAB's documentation](https://www.mathworks.com/help/matlab/matlab_prog/command-vs-function-syntax.html) gives four rules: an equals sign makes an assignment; a name followed by an opening parenthesis is a function call; white space after the name but not after an operator makes command syntax; and white space on both sides of an operator, or on neither, makes an operation.
+
+These rules hold in the simplest cases. What follows the operator, where the equals sign stands, and which block is open also decide the syntax.
+
+The choice depends on the text and the innermost open block, not on whether the first name is a variable. It is made before the end of the statement is known, because command syntax ends a statement where function syntax does not.
+
+Directly inside a class-level block a statement never uses command syntax; see [Declaration context](#declaration-context). A body attached to its control header never does either; see [Bodies attached to their header](#bodies-attached-to-their-header).
 
 ### White space and the choice of syntax
 
@@ -466,26 +911,11 @@ func("foo")
 "observed": {"error": "MATLAB:UndefinedFunction"}
 ```
 
-#### keywordArgumentClosesNothing
-
-A keyword that is a command argument does not close the block around it.
-
-```matlab
-if true
-disp end
-end
-```
-
-```json
-"statements": ["if true", "disp end", "end"],
-"commands": [false, true, false],
-"blocks": ["", "if", "if"],
-"observed": {"output": "end"}
-```
-
 ### An equals sign after a member or brace
 
-Before .name or {, an equals sign later on the line outside quotes and brackets selects function syntax.
+When the text after the first name and white space starts with `{`, or with a dot followed by a letter or white space, MATLAB looks ahead on the line for an equals sign. A dot that touches `(` does not start the lookahead.
+
+An equals sign at depth zero, including either one of `==`, selects function syntax; one inside brackets or quotes does not count. In the lookahead every quote opens text, even where an expression would read a transpose.
 
 #### assignmentAfterMember
 
@@ -620,9 +1050,69 @@ func {1'} == 8
 "observed": {"calls": ["func('{1''}', '==', '8')"]}
 ```
 
+## Command arguments
+
+As a general rule, the text after the first word of a command splits at white space into arguments, each passed as a character vector. MATLAB reads that text with rules unlike those of function syntax.
+
+Brackets are counted, not paired. Every opening bracket adds one to the depth and every closing bracket subtracts one, whatever their kinds, so the depth may fall below zero. A continuation returns the depth to zero, and a double quote is an ordinary character.
+
+Outside quoted text, the depth decides what these characters do:
+
+| Character | At depth zero | Above zero | Below zero |
+| --- | --- | --- | --- |
+| White space | Separates arguments | Stays in the argument | Stays in the argument |
+| `,` | Ends the command | Stays in the argument | Stays in the argument |
+| `;` | Ends the command | Ends the command | Ends the command |
+| `'` | Opens quoted text | Stays in the argument | Does not hide a following semicolon |
+| Line break | Ends the command | Ends the command | Ends the command |
+
+### Command arguments across lines
+
+Command arguments do not open brackets or double-quoted text across lines.
+
+#### commandOpenParenthesis
+
+```matlab
+disp a(b
+func x
+```
+
+```json
+"statements": ["disp a(b", "func x"],
+"commands": [true, true],
+"observed": {"calls": ["func('x')"], "output": "a(b"}
+```
+
+#### commandDoubleQuote
+
+```matlab
+disp a"b
+func x
+```
+
+```json
+"statements": ["disp a\"b", "func x"],
+"commands": [true, true],
+"observed": {"calls": ["func('x')"], "output": "a\"b"}
+```
+
+#### commandClosingBrackets
+
+```matlab
+disp ]
+disp }
+func .5
+```
+
+```json
+"statements": ["disp ]", "disp }", "func .5"],
+"commands": [true, true, true],
+"observed": {"calls": ["func('.5')"], "output": "]\n}"}
+```
+
 ### Quotes in command arguments
 
-Single quotes open text in command arguments only outside brackets.
+A single quote opens text in command arguments only at depth zero. Below zero, a quote does not hide the separators after it, although MATLAB leaves it out of the argument it passes.
 
 #### textHidesSeparators
 
@@ -739,7 +1229,7 @@ A semicolon ends a command at any depth and a comma only at depth zero.
 
 #### semicolonEndsCommandInBrackets
 
-A semicolon ends a command even inside brackets.
+A semicolon ends a command even above depth zero.
 
 ```matlab
 func a(x; disp(456)
@@ -853,6 +1343,200 @@ func b
 "commands": [true, true],
 "observed": {"calls": ["func('a')", "func('b')"]}
 ```
+
+### Splitting arguments
+
+MATLAB splits command arguments at white space at depth zero, opens quoted text only at depth zero, reads a double quote as an ordinary character, and ends an argument at a continuation.
+
+#### bracketsKeepSpace
+
+White space inside square brackets does not split an argument.
+
+```matlab
+func [1 2]
+```
+
+```json
+"arguments": ["[1 2]"],
+"observed": {"calls": ["func('[1 2]')"]}
+```
+
+#### parenthesesKeepSpace
+
+White space inside parentheses does not split an argument; after them it does.
+
+```matlab
+func x(a b) c
+```
+
+```json
+"arguments": ["x(a b)", "c"],
+"observed": {"calls": ["func('x(a b)', 'c')"]}
+```
+
+#### quoteInsideWord
+
+A quote inside a word opens text, which keeps the white space up to the next quote.
+
+```matlab
+func a'b c'd
+```
+
+```json
+"arguments": ["a'b c'd"],
+"observed": {"calls": ["func('ab cd')"]}
+```
+
+#### quotedTextJoinsWord
+
+Quoted text and the characters touching it form one argument.
+
+```matlab
+func 'a b'c
+```
+
+```json
+"arguments": ["'a b'c"],
+"observed": {"calls": ["func('a bc')"]}
+```
+
+#### doubleQuoteIsCharacter
+
+A double quote is an ordinary character, so white space between double quotes splits.
+
+```matlab
+func "a b"
+```
+
+```json
+"arguments": ["\"a", "b\""],
+"observed": {"calls": ["func('\"a', 'b\"')"]}
+```
+
+#### negativeDepthKeepsSpace
+
+A closing bracket with no opener leaves the depth below zero, where white space does not split.
+
+```matlab
+func a) b
+```
+
+```json
+"arguments": ["a) b"],
+"observed": {"calls": ["func('a) b')"]}
+```
+
+#### continuationEndsArgument
+
+A continuation ends the argument before it.
+
+```matlab
+func a ...
+ b
+```
+
+```json
+"arguments": ["a", "b"],
+"observed": {"calls": ["func('a', 'b')"]}
+```
+
+#### continuationResetsArgumentDepth
+
+A continuation ends the argument even above depth zero, and the depth starts again from zero.
+
+```matlab
+func [a ...
+ b] c
+```
+
+```json
+"arguments": ["[a ", "b] c"],
+"observed": {"calls": ["func('[a ', 'b] c')"]}
+```
+
+#### mixedBracketsReturnToZero
+
+Any closing bracket lowers the depth, whatever kind opened it, so white space after `]` splits.
+
+```matlab
+func x(a b] c
+```
+
+```json
+"arguments": ["x(a b]", "c"],
+"observed": {"calls": ["func('x(a b]', 'c')"]}
+```
+
+#### depthReturnsToZero
+
+White space splits again once the brackets close, and an extra closing bracket keeps the rest together.
+
+```matlab
+func a( b) c) d
+```
+
+```json
+"arguments": ["a( b)", "c) d"],
+"observed": {"calls": ["func('a( b)', 'c) d')"]}
+```
+
+#### quoteInsideBrackets
+
+Above depth zero, a quote is an ordinary character and does not open text.
+
+```matlab
+func a(' b) c
+```
+
+```json
+"arguments": ["a(' b)", "c"],
+"observed": {"calls": ["func('a('' b)', 'c')"]}
+```
+
+#### continuationCommentInBrackets
+
+Text after a continuation is ignored, and the next line starts at depth zero.
+
+```matlab
+func a(b ... x
+ c) d
+```
+
+```json
+"arguments": ["a(b ", "c) d"],
+"observed": {"calls": ["func('a(b ', 'c) d')"]}
+```
+
+#### tabSplits
+
+A tab splits arguments as a space does.
+
+```matlab
+func a	( b
+```
+
+```json
+"arguments": ["a", "( b"],
+"observed": {"calls": ["func('a', '( b')"]}
+```
+
+#### emptyAndQuotedArguments
+
+An empty quoted argument is still an argument, and an argument wholly in quotes is passed without them. The tokens span the source text; `observed` shows the values MATLAB passes.
+
+```matlab
+func '' 'a''b' z
+```
+
+```json
+"arguments": ["''", "'a''b'", "z"],
+"observed": {"calls": ["func('', 'a''b', 'z')"]}
+```
+## Control headers
+
+As a general rule, the header of a control statement, such as the condition of `if`, ends at a separator or a line break. A body may also start on the header's line without a separator.
+
+Where the header then ends depends on the previous token and on white space: after an operand, the next token either continues the condition or starts the body. After `catch`, it depends on whether a name stands alone; see [Exception identifiers after catch](#exception-identifiers-after-catch).
 
 ### Control bodies on the header's line
 
@@ -984,6 +1668,10 @@ end
 "statements": ["switch 1", "otherwise", "func a(b", "end"],
 "observed": {"calls": ["func('a(b')"]}
 ```
+
+### Exception identifiers after catch
+
+After `catch`, a name followed by a separator or the end of the statement is the identifier of the exception. A name followed by anything else starts the body, as a command, a call, or an assignment. A continuation between the name and what follows does not change this.
 
 #### catchIdentifier
 
@@ -1198,7 +1886,7 @@ end
 
 #### operandStartsBody
 
-After an operand and white space, a bracket, number, or quoted text starts the body.
+After an operand and white space, an opening square bracket, a number, or quoted text starts the body.
 
 ```matlab
 if true [a,b] = deal(1,2);
@@ -1278,144 +1966,41 @@ if f@SuperProbe(obj), v=7; end
 "observed": {"error": "(syntax error)"}
 ```
 
-### switch and case
+### Indexes and groups in conditions
 
-A switch value ends before case or otherwise, and a case value ends at its separator.
+An index into a name, a dynamic field, or an index continues the condition; after a group, only operators and transposes do.
 
-#### switchValueEndsBeforeCase
+#### indexContinuesCondition
 
-A switch value ends before `case` or `otherwise` on its line.
+An index into a name, a dynamic field, or an index continues the condition, with or without white space.
 
 ```matlab
-switch 1 case 1, a1=1; end
-switch 1 otherwise a2=1; end
+if s.(f)(2), m1 = 7; end
+if c{1}(2), m2 = 7; end
+if c{1} (2), m3 = 7; end
 ```
 
 ```json
-"statements": ["switch 1", "case 1", "a1=1", "end", "switch 1", "otherwise", "a2=1", "end"],
-"observed": {"variables": {"a1": "1", "a2": "1"}}
+"given": "f = \"g\"; s.g = [0 1]; c = {[0 1]};",
+"statements": ["if s.(f)(2)", "m1 = 7", "end", "if c{1}(2)", "m2 = 7", "end", "if c{1} (2)", "m3 = 7", "end"],
+"commands": [false, false, false, false, false, false, false, false, false],
+"observed": {"variables": {"m1": "7", "m2": "7", "m3": "7"}}
 ```
 
-#### caseValueEndsAtSeparator
+#### transposeAfterGroup
 
-A case value ends only at a separator, so a body after it without one belongs to the value.
+After a group, a transpose continues the condition and a name starts the body.
 
 ```matlab
-switch 1; case 1 a=1; end
-```
-
-```json
-"statements": ["switch 1", "case 1 a=1", "end"],
-"observed": {"error": "(syntax error)"}
-```
-
-#### headerBracketComment
-
-```matlab
-if all([a % note
-b]) disp(11), end
-switch [a % note
-] case 1, end
-while [w % note
-] disp(14), w = 0; end
-```
-
-```json
-"given": "a = 1; b = 1; w = 1;",
-"statements": ["if all([a \nb])", "disp(11)", "end", "switch [a \n]", "case 1", "end", "while [w \n]", "disp(14)", "w = 0", "end"],
-"observed": {"output": "    11\n    14", "variables": {"w": "0"}}
-```
-
-### Quotes after keywords
-
-A keyword that starts a statement is not an operand, so a quote right after it opens text; end inside an index is one.
-
-#### quoteAfterKeywordOpensText
-
-A keyword is not an operand, so a quote right after it opens text.
-
-```matlab
-if'(' disp a(b
+if (x) .' disp a(b
 end
 ```
 
 ```json
-"statements": ["if'('", "disp a(b", "end"],
+"given": "x = true;",
+"statements": ["if (x) .'", "disp a(b", "end"],
 "commands": [false, true, false],
 "observed": {"output": "a(b"}
-```
-
-#### quoteAfterKeywordInSameLineBody
-
-A control body on its header's line starts a statement, so a keyword there is not an operand either.
-
-```matlab
-if true if'a;b', func(1); end; end
-```
-
-```json
-"statements": ["if true", "if'a;b'", "func(1)", "end", "end"],
-"commands": [false, false, false, false, false],
-"observed": {"calls": ["func(1)"]}
-```
-
-#### endInIndexIsOperand
-
-`end` inside an index is an operand, so a quote after it transposes.
-
-```matlab
-marker = 456;
-a = 1; if a(end'), marker = 7; end
-```
-
-```json
-"statements": ["marker = 456", "a = 1", "if a(end')", "marker = 7", "end"],
-"commands": [false, false, false, false, false],
-"observed": {"variables": {"a": "1", "marker": "7"}}
-```
-
-### Anonymous functions
-
-The parameter list of an anonymous function is not an operand: a quote right after it opens text, and in a control header the body of the function follows it.
-
-#### quoteAfterParametersOpensText
-
-```matlab
-f = @()'a;b'; func(f())
-```
-
-```json
-"statements": ["f = @()'a;b'", "func(f())"],
-"commands": [false, false],
-"observed": {"calls": ["func('a;b')"], "variables": {"f": "@()'a;b'"}}
-```
-
-#### quoteAfterSpacedParameters
-
-White space between `@` and the parameter list keeps it a parameter list.
-
-```matlab
-f = @ (x)'a;b'; func(f(1))
-```
-
-```json
-"statements": ["f = @ (x)'a;b'", "func(f(1))"],
-"commands": [false, false],
-"observed": {"calls": ["func('a;b')"], "variables": {"f": "@(x)'a;b'"}}
-```
-
-#### functionBodyInHeader
-
-A number after the parameter list is the body of the function, not the body of the loop.
-
-```matlab
-for f = @()42, func(f()); end
-```
-
-```json
-"statements": ["for f = @()42", "func(f())", "end"],
-"commands": [false, false, false],
-"observed": {"calls": ["func(42)"], "variables": {"f": "@()42"}}
 ```
 
 ### Bodies attached to their header
@@ -1506,42 +2091,59 @@ end
 "observed": {"calls": ["func('a(b')"]}
 ```
 
-### Indexes and groups in conditions
+### switch and case
 
-An index into a name, a dynamic field, or an index continues the condition; after a group, only operators and transposes do.
+A switch value ends before `case` or `otherwise`. A case value ends at a separator or a line break; unlike an `if` condition, it does not end before a body on the same line.
 
-#### indexContinuesCondition
+#### switchValueEndsBeforeCase
 
-An index into a name, a dynamic field, or an index continues the condition, with or without white space.
+A switch value ends before `case` or `otherwise` on its line.
 
 ```matlab
-if s.(f)(2), m1 = 7; end
-if c{1}(2), m2 = 7; end
-if c{1} (2), m3 = 7; end
+switch 1 case 1, a1=1; end
+switch 1 otherwise a2=1; end
 ```
 
 ```json
-"given": "f = \"g\"; s.g = [0 1]; c = {[0 1]};",
-"statements": ["if s.(f)(2)", "m1 = 7", "end", "if c{1}(2)", "m2 = 7", "end", "if c{1} (2)", "m3 = 7", "end"],
-"commands": [false, false, false, false, false, false, false, false, false],
-"observed": {"variables": {"m1": "7", "m2": "7", "m3": "7"}}
+"statements": ["switch 1", "case 1", "a1=1", "end", "switch 1", "otherwise", "a2=1", "end"],
+"observed": {"variables": {"a1": "1", "a2": "1"}}
 ```
 
-#### transposeAfterGroup
+#### caseValueEndsAtSeparator
 
-After a group, a transpose continues the condition and a name starts the body.
+A case value ends only at a separator, so a body after it without one belongs to the value.
 
 ```matlab
-if (x) .' disp a(b
-end
+switch 1; case 1 a=1; end
 ```
 
 ```json
-"given": "x = true;",
-"statements": ["if (x) .'", "disp a(b", "end"],
-"commands": [false, true, false],
-"observed": {"output": "a(b"}
+"statements": ["switch 1", "case 1 a=1", "end"],
+"observed": {"error": "(syntax error)"}
 ```
+
+#### headerBracketComment
+
+```matlab
+if all([a % note
+b]) disp(11), end
+switch [a % note
+] case 1, end
+while [w % note
+] disp(14), w = 0; end
+```
+
+```json
+"given": "a = 1; b = 1; w = 1;",
+"statements": ["if all([a \nb])", "disp(11)", "end", "switch [a \n]", "case 1", "end", "while [w \n]", "disp(14)", "w = 0", "end"],
+"observed": {"output": "    11\n    14", "variables": {"w": "0"}}
+```
+
+## Blocks and context
+
+Control statements, functions, and class-level keywords open blocks, and `end` closes the innermost one.
+
+The innermost open block decides how the next statement is read: directly inside a class-level block a statement never uses command syntax, and whether a word such as `arguments` opens a block depends on the blocks around it. Because the statements that open and close blocks are read under these rules, blocks are tracked while statements are read, not before.
 
 ### Declaration context
 
@@ -1573,29 +2175,6 @@ Value double = [1
 "statements": ["Value double = [1", "2]"],
 "commands": [true, false],
 "observed": {"error": "(syntax error)"}
-```
-
-### Functions without end
-
-A function file may omit the end of every one of its functions. A function statement then ends the function before it, and the last function ends with the file; control blocks inside still end with end.
-
-#### functionsWithoutEnd
-
-```matlab
-function main
-func a
-helper
-function helper
-if true
-func b
-end
-```
-
-```json
-"statements": ["function main", "func a", "helper", "function helper", "if true", "func b", "end"],
-"blocks": ["", "function", "function-body", "", "function", "function-body/if", "function-body/if"],
-"fileOmitsFunctionEnds": true,
-"observed": {"calls": ["func('a')", "func('b')"]}
 ```
 
 ### Class blocks
@@ -1631,505 +2210,55 @@ end
 "observed": {"output": "A"}
 ```
 
-### Continuations after numbers
+### Functions without end
 
-After the digits of a number, the first dot is its decimal point even when a continuation follows, so a continuation there takes four dots.
+A function file may omit the end of every one of its functions. A function statement then ends the function before it, and the last function ends with the file; control blocks inside still end with end.
 
-#### continuationAfterNumberDot
-
-Wrapped in anonymous functions, the source MATLAB keeps after removing the continuation shows the difference: `1.` keeps one dot after four dots, and `1` keeps none after a space and three dots. With three dots right after the digits, the first is the decimal point and the two left are a syntax error.
+#### functionsWithoutEnd
 
 ```matlab
-f = @()[1....
-2];
-g = @()[1 ...
-2];
+function main
+func a
+helper
+function helper
+if true
+func b
+end
 ```
 
 ```json
-"statements": ["f = @()[1. 2]", "g = @()[1  2]"],
-"terminated": [true, true],
-"observed": {"variables": {"f": "@()[1. ,2]", "g": "@()[1,2]"}}
+"statements": ["function main", "func a", "helper", "function helper", "if true", "func b", "end"],
+"blocks": ["", "function", "function-body", "", "function", "function-body/if", "function-body/if"],
+"fileOmitsFunctionEnds": true,
+"observed": {"calls": ["func('a')", "func('b')"]}
 ```
 
-#### continuationAfterExponent
+### Keywords in command arguments
 
-An exponent takes no decimal point, so three dots after its digits are a continuation, also after an exponent sign.
+A keyword after the first word of a command is an argument, so it neither opens nor closes a block.
+
+#### keywordArgumentClosesNothing
+
+A keyword that is a command argument does not close the block around it.
 
 ```matlab
-f = @()[1e+2...
-2];
+if true
+disp end
+end
 ```
 
 ```json
-"statements": ["f = @()[1e+2 2]"],
-"terminated": [true],
-"observed": {"variables": {"f": "@()[1e+2,2]"}}
+"statements": ["if true", "disp end", "end"],
+"commands": [false, true, false],
+"blocks": ["", "if", "if"],
+"observed": {"output": "end"}
 ```
 
-## Tokens
+## Checking the cases in MATLAB
 
-### Quotes after an operand
+[probeLexicalCases](../tools/probeLexicalCases.m) checks every case in MATLAB, with `func` defined to record its arguments, and compares what happens with the `observed` field of the case. Run it when a new MATLAB release is supported. It executes the sources of this file, and one case runs `echo` in the shell.
 
-A quote that touches the end of an operand is a transpose. A quote after white space or an operator opens text.
+## Writing a case
 
-#### transposeAfterName
-
-A quote right after a name transposes it rather than opening text.
-
-```matlab
-y = a';
-```
-
-```json
-"given": "a = [1 2 3];",
-"tokens": ["identifier", "=", "identifier", "transpose"],
-"observed": {"variables": {"y": "[1;2;3]"}}
-```
-
-#### repeatedTranspose
-
-A quote after a transpose is another transpose.
-
-```matlab
-y = a'';
-```
-
-```json
-"given": "a = [1 2 3];",
-"tokens": ["identifier", "=", "identifier", "transpose", "transpose"],
-"observed": {"variables": {"y": "[1 2 3]"}}
-```
-
-#### dotTranspose
-
-A dot before the quote makes the nonconjugate transpose.
-
-```matlab
-y = b.';
-```
-
-```json
-"given": "b = [1 2 3];",
-"tokens": ["identifier", "=", "identifier", ".", "transpose"],
-"observed": {"variables": {"y": "[1;2;3]"}}
-```
-
-#### transposeAfterNumber
-
-A number is an operand, so a quote after it transposes it.
-
-```matlab
-y = [1.' 2];
-```
-
-```json
-"tokens": ["identifier", "=", "[", "number", ".", "transpose", "number", "]"],
-"observed": {"variables": {"y": "[1 2]"}}
-```
-
-#### transposesAroundOperator
-
-A quote after a name transposes it on each side of an operator.
-
-```matlab
-y = a'+b';
-```
-
-```json
-"given": "a = [1 2]; b = [3 4];",
-"tokens": ["identifier", "=", "identifier", "transpose", "+", "identifier", "transpose"],
-"observed": {"variables": {"y": "[4;6]"}}
-```
-
-#### textAfterSpaceInBrackets
-
-Inside brackets, a quote after white space opens text, so the quotes do not transpose `'a'`.
-
-```matlab
-y = ['a' '('];
-```
-
-```json
-"tokens": ["identifier", "=", "[", "characters", "characters", "]"],
-"observed": {"variables": {"y": "'a('"}}
-```
-
-#### transposeThenTextInBrackets
-
-The first quote touches `a` and transposes it; the next one follows white space and opens text.
-
-```matlab
-y = [a' 'b'];
-```
-
-```json
-"given": "a = 'x';",
-"tokens": ["identifier", "=", "[", "identifier", "transpose", "characters", "]"],
-"observed": {"variables": {"y": "'xb'"}}
-```
-
-#### textAfterNameInBrackets
-
-A quote after white space opens text even when a name comes before it.
-
-```matlab
-y = [a 'b'];
-```
-
-```json
-"given": "a = 'x';",
-"tokens": ["identifier", "=", "[", "identifier", "characters", "]"],
-"observed": {"variables": {"y": "'xb'"}}
-```
-
-#### transposesWithoutSpaceInBrackets
-
-Each quote touches a name and transposes it, so no text opens between the quotes.
-
-```matlab
-y = [a',b'];
-```
-
-```json
-"given": "a = [1 2]; b = [3 4];",
-"tokens": ["identifier", "=", "[", "identifier", "transpose", ",", "identifier", "transpose", "]"],
-"observed": {"variables": {"y": "[1 3;2 4]"}}
-```
-
-### Dots in numbers
-
-A dot after the digits of a number is its decimal point, even when another dot follows; a dot that starts an element-wise operator or a transpose is not part of the number.
-
-#### dotBeforeExponent
-
-The dot of `1.e2` and the sign and suffix of `.5e-1i` stay in their numbers.
-
-```matlab
-y = 1.e2 + .5e-1i;
-```
-
-```json
-"tokens": ["identifier", "=", "number", "+", "number"],
-"observed": {"variables": {"y": "100+0.05i"}}
-```
-
-#### decimalPointBeforeDot
-
-The first dot after `2` is its decimal point, so the second starts `.^` and the power is element-wise. Reading the first dot as part of an operator would leave `..^`, which MATLAB does not accept.
-
-```matlab
-y = 2..^[1 2];
-```
-
-```json
-"tokens": ["identifier", "=", "number", ".^", "[", "number", "number", "]"],
-"observed": {"variables": {"y": "[2 4]"}}
-```
-
-#### dotBeforeElementwiseDivision
-
-The dot after `2` starts `./`, so the division is element-wise.
-
-```matlab
-y = 2./[1 4];
-```
-
-```json
-"tokens": ["identifier", "=", "number", "./", "[", "number", "number", "]"],
-"observed": {"variables": {"y": "[2 0.5]"}}
-```
-
-### Exponent letters
-
-Either `e` or `d` starts the exponent of a number.
-
-#### exponentLetterD
-
-`d` marks an exponent as `e` does.
-
-```matlab
-y = 1d-2i;
-```
-
-```json
-"tokens": ["identifier", "=", "number"],
-"observed": {"variables": {"y": "0+0.01i"}}
-```
-
-### Integer literals
-
-A hexadecimal or binary literal keeps its type suffix in either case. Without the suffix each literal would be `uint8`, which saturates at 255 and 0.
-
-#### uppercaseIntegerSuffix
-
-```matlab
-y = 0xFFU16 * 0xFFU16;
-```
-
-```json
-"tokens": ["identifier", "=", "number", "*", "number"],
-"observed": {"variables": {"y": "65025"}}
-```
-
-#### signedUppercaseSuffix
-
-```matlab
-y = 0b1S8 - 2;
-```
-
-```json
-"tokens": ["identifier", "=", "number", "-", "number"],
-"observed": {"variables": {"y": "-1"}}
-```
-
-### Quotes after an anonymous function's parameters
-
-#### textAfterParameters
-
-```matlab
-y = @()'it''s';
-```
-
-```json
-"tokens": ["identifier", "=", "@", "(", ")", "characters"],
-"observed": {"variables": {"y": "@()'it''s'"}}
-```
-
-### Comments and continuations inside brackets
-
-Inside brackets, a comment is white space, and the line break that ends it still separates rows.
-
-#### continuationInBrackets
-
-Text after a continuation is ignored, quotes included, and the line break is not a row break.
-
-```matlab
-y = [1 ... it's
- 2];
-```
-
-```json
-"tokens": ["identifier", "=", "[", "number", "number", "]"],
-"observed": {"variables": {"y": "[1 2]"}}
-```
-
-#### lineCommentInBrackets
-
-A line comment hides the text after it, and its line break separates rows.
-
-```matlab
-y = [1 % x(1)
- 2];
-```
-
-```json
-"tokens": ["identifier", "=", "[", "number", "newline", "number", "]"],
-"observed": {"variables": {"y": "[1;2]"}}
-```
-
-#### blockCommentInBrackets
-
-A block comment inside brackets hides its lines, and the rows around it stay separate.
-
-```matlab
-y = [1 %{ x
-%{
-fake(2)
-%}
-2];
-```
-
-```json
-"tokens": ["identifier", "=", "[", "number", "newline", "number", "]"],
-"observed": {"variables": {"y": "[1;2]"}}
-```
-
-### Command arguments
-
-MATLAB splits command arguments at white space outside brackets, opens quoted text only outside brackets, reads a double quote as an ordinary character, and ends an argument at a continuation.
-
-#### bracketsKeepSpace
-
-White space inside square brackets does not split an argument.
-
-```matlab
-func [1 2]
-```
-
-```json
-"arguments": ["[1 2]"],
-"observed": {"calls": ["func('[1 2]')"]}
-```
-
-#### parenthesesKeepSpace
-
-White space inside parentheses does not split an argument; after them it does.
-
-```matlab
-func x(a b) c
-```
-
-```json
-"arguments": ["x(a b)", "c"],
-"observed": {"calls": ["func('x(a b)', 'c')"]}
-```
-
-#### quoteInsideWord
-
-A quote inside a word opens text, which keeps the white space up to the next quote.
-
-```matlab
-func a'b c'd
-```
-
-```json
-"arguments": ["a'b c'd"],
-"observed": {"calls": ["func('ab cd')"]}
-```
-
-#### quotedTextJoinsWord
-
-Quoted text and the characters touching it form one argument.
-
-```matlab
-func 'a b'c
-```
-
-```json
-"arguments": ["'a b'c"],
-"observed": {"calls": ["func('a bc')"]}
-```
-
-#### doubleQuoteIsCharacter
-
-A double quote is an ordinary character, so white space between double quotes splits.
-
-```matlab
-func "a b"
-```
-
-```json
-"arguments": ["\"a", "b\""],
-"observed": {"calls": ["func('\"a', 'b\"')"]}
-```
-
-#### negativeDepthKeepsSpace
-
-A closing bracket with no opener leaves the depth below zero, where white space does not split.
-
-```matlab
-func a) b
-```
-
-```json
-"arguments": ["a) b"],
-"observed": {"calls": ["func('a) b')"]}
-```
-
-#### continuationEndsArgument
-
-A continuation ends the argument before it.
-
-```matlab
-func a ...
- b
-```
-
-```json
-"arguments": ["a", "b"],
-"observed": {"calls": ["func('a', 'b')"]}
-```
-
-#### continuationResetsArgumentDepth
-
-A continuation ends the argument even inside brackets, and the depth starts again from zero.
-
-```matlab
-func [a ...
- b] c
-```
-
-```json
-"arguments": ["[a ", "b] c"],
-"observed": {"calls": ["func('[a ', 'b] c')"]}
-```
-
-#### mixedBracketsReturnToZero
-
-Any closing bracket lowers the depth, whatever kind opened it, so white space after `]` splits.
-
-```matlab
-func x(a b] c
-```
-
-```json
-"arguments": ["x(a b]", "c"],
-"observed": {"calls": ["func('x(a b]', 'c')"]}
-```
-
-#### depthReturnsToZero
-
-White space splits again once the brackets close, and an extra closing bracket keeps the rest together.
-
-```matlab
-func a( b) c) d
-```
-
-```json
-"arguments": ["a( b)", "c) d"],
-"observed": {"calls": ["func('a( b)', 'c) d')"]}
-```
-
-#### quoteInsideBrackets
-
-A quote inside brackets is an ordinary character and does not open text.
-
-```matlab
-func a(' b) c
-```
-
-```json
-"arguments": ["a(' b)", "c"],
-"observed": {"calls": ["func('a('' b)', 'c')"]}
-```
-
-#### continuationCommentInBrackets
-
-Text after a continuation is ignored, and the next line starts at depth zero.
-
-```matlab
-func a(b ... x
- c) d
-```
-
-```json
-"arguments": ["a(b ", "c) d"],
-"observed": {"calls": ["func('a(b ', 'c) d')"]}
-```
-
-#### tabSplits
-
-A tab splits arguments as a space does.
-
-```matlab
-func a	( b
-```
-
-```json
-"arguments": ["a", "( b"],
-"observed": {"calls": ["func('a', '( b')"]}
-```
-
-#### emptyAndQuotedArguments
-
-An empty quoted argument is still an argument, and an argument wholly in quotes is passed without them. The tokens span the source text; `observed` shows the values MATLAB passes.
-
-```matlab
-func '' 'a''b' z
-```
-
-```json
-"arguments": ["''", "'a''b'", "z"],
-"observed": {"calls": ["func('', 'a''b', 'z')"]}
-```
+- A case shows one behavior, and its section says which behavior.
+- A case must tell MATLAB's reading apart from the readings it could be mistaken for. For example, a transpose is shown on a value whose transpose has another size.
