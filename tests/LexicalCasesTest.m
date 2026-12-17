@@ -6,7 +6,7 @@ classdef LexicalCasesTest < matlab.unittest.TestCase
         % statementCase - Sources from LEXICAL_CASES.md, whose statement boundaries were observed in MATLAB R2023a and R2026b.
         statementCase = LexicalCasesTest.statementCases()
         % tokenCase - Statements from LEXICAL_CASES.md with the token kinds or command arguments expected from each.
-        tokenCase = LexicalCasesTest.readCases("Tokens")
+        tokenCase = LexicalCasesTest.readCases("token")
     end
 
     methods (Test)
@@ -80,16 +80,18 @@ classdef LexicalCasesTest < matlab.unittest.TestCase
             arguments (Output)
                 cases (1, 1) struct
             end
-            cases = LexicalCasesTest.readCases("Statements");
+            cases = LexicalCasesTest.readCases("statement");
             for name = string(fieldnames(cases))'
                 cases.(name) = LexicalCasesTest.expectedCase(cases.(name).Source, cases.(name).Expected);
             end
         end
 
-        function cases = readCases(section)
-            % readCases Read the cases of one section of LEXICAL_CASES.md as sources with their decoded json blocks.
+        function cases = readCases(kind)
+            % readCases Read the cases of one kind from LEXICAL_CASES.md as sources with their decoded json blocks.
+            %   KIND is "statement" for the cases whose json block lists statements, and "token" for the cases
+            %   whose json block lists tokens or arguments. A case with both or neither is an error.
             arguments (Input)
-                section (1, 1) string
+                kind (1, 1) string {mustBeMember(kind, ["statement", "token"])}
             end
             arguments (Output)
                 cases (1, 1) struct
@@ -99,14 +101,12 @@ classdef LexicalCasesTest < matlab.unittest.TestCase
             cases = struct();
 
             % A case is a level-four heading followed by a matlab block and a json block whose object braces are left out.
-            current = "";
+            % Its kind comes from its fields, so a section may hold cases of both kinds.
             name = "";
             index = 1;
             while index <= numel(lines)
                 line = lines(index);
-                if startsWith(line, "## ")
-                    current = extractAfter(line, "## ");
-                elseif startsWith(line, "#### ") && current == section
+                if startsWith(line, "#### ")
                     name = extractAfter(line, "#### ");
                 elseif any(line == ["```matlab", "```json"]) && name ~= ""
                     closing = index + find(lines(index + 1:end) == "```", 1);
@@ -115,7 +115,15 @@ classdef LexicalCasesTest < matlab.unittest.TestCase
                     if line == "```matlab"
                         source = block;
                     else
-                        cases.(name) = struct("Source", source, "Expected", jsondecode("{" + block + "}"));
+                        expected = jsondecode("{" + block + "}");
+                        % A case checks either statements or tokens, so a field of the other kind would be ignored.
+                        isStatementCase = isfield(expected, "statements");
+                        isTokenCase = isfield(expected, "tokens") || isfield(expected, "arguments");
+                        assert(isStatementCase ~= isTokenCase, "LexicalCasesTest:caseKind", ...
+                            "Case %s must list either statements, or tokens or arguments, but not both.", name);
+                        if isStatementCase == (kind == "statement")
+                            cases.(name) = struct("Source", source, "Expected", expected);
+                        end
                         name = "";
                     end
                     index = closing;

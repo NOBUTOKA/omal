@@ -9,7 +9,9 @@ Each case has a name, a `matlab` block with the source, and a `json` block with 
 - `func` stands for any function that is not a keyword. It is reserved for that role; a case that needs a variable uses another name.
 - The source is the exact text between the fences, without the line break before the closing fence. White space at the start and end of its lines is part of it.
 
-The `json` block has these fields. Only `statements` is always present; a field that is absent is not checked.
+A case is a statement case or a token case. A statement case has a `statements` field and checks how the source is split into statements. A token case has a `tokens` or `arguments` field instead; its source is one statement, and the case checks its tokens or command arguments. A case cannot have fields of both kinds. A field that is absent is not checked.
+
+A statement case has these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -24,6 +26,13 @@ The `json` block has these fields. Only `statements` is always present; a field 
 | `observed` | What running the case in MATLAB did: the calls to `func` and the names in `probeFunctions`, the command window output with each variable display on one line and without blank lines, the variables the case bound or changed with their values as MATLAB text, and the identifier of the error that stopped it |
 | `fileOmitsFunctionEnds` | `true` when the source is a function file that omits the end of every function; the probe runs it as a file of its own, and omal reads it with `FileOmitsFunctionEnds=true` |
 | `lineEnding` | The code units of every line break of the source: `CRLF`, `LFCR`, `CR`, `VT`, or `FF`; the source is shown with plain line breaks |
+
+A token case has these fields, besides `given`, `probeFunctions`, and `observed` as a statement case has them:
+
+| Field | Meaning |
+| --- | --- |
+| `tokens` | The `Kind` of each token, in order |
+| `arguments` | The source text of each command argument, as its token spans it; the values MATLAB passes are in `observed` |
 
 ## Checking the cases in MATLAB
 
@@ -1659,13 +1668,6 @@ f = @()[1e+2...
 ```
 
 ## Tokens
-
-Each case in this section is one statement. Its `json` block gives the kinds of its tokens, as `SourceStatement.tokens` returns them, or the text of each command argument.
-
-| Field | Meaning |
-| --- | --- |
-| `tokens` | The `Kind` of each token, in order |
-| `arguments` | The source text of each command argument, as its token spans it; the values MATLAB passes are in `observed` |
 
 ### Quotes after an operand
 
