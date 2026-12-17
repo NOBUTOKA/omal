@@ -124,7 +124,8 @@ given = "";
 if isfield(expected, "given"), given = string(expected.given); end
 if startsWith(current.Source, "classdef ")
     className = extractBetween(current.Source, "classdef ", newline);
-    className = strtrim(className(1));
+    % The class name is the first word after classdef, before any superclass list.
+    className = extractBefore(strtrim(className(1)) + " ", " ");
     source = current.Source;
     run = @() describeClass(className);
 elseif isfield(expected, "fileOmitsFunctionEnds") && expected.fileOmitsFunctionEnds

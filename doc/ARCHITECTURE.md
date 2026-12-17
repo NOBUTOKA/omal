@@ -9,7 +9,7 @@ Each section starts with **Conditions to preserve**, the rules a change must not
 - omal never evaluates the text it reads: no `eval`, no `feval` of names taken from the text, and no construction of classes the text declares.
 - omal is lexical. It finds statements, tokens, blocks, and literals, and never builds a syntax tree or interprets arbitrary MATLAB grammar. Readers built on omal are small grammars over tokens.
 - Where MATLAB's reading is uncertain or the text is invalid, omal reports what it found and leaves the decision to the caller, rather than guessing.
-- Statement boundaries, command syntax, and control headers follow what MATLAB R2023a and R2026b were observed to do.
+- Statement boundaries, command syntax, and control headers follow what MATLAB R2023a and R2026b were observed to do, as recorded in [LEXICAL_CASES.md](../resources/LEXICAL_CASES.md).
 
 ## Terms
 
@@ -62,31 +62,16 @@ Every list of statements, blocks, or tokens is a row.
 
 `withText`, `withSpan`, and `withSpans` return relocated or rewritten copies that keep how the statement is read. `splitStatements(source, blocks)` reads a fragment that starts inside blocks, such as a rescanned region, the same way as in the whole file.
 
-**Statement boundaries**
+**Reading rules**
 
-- A line break is LF, CR, VT, or FF; CR LF and LF CR, paired from the left, are one line break each.
-- A semicolon, comma, or line break outside text and brackets ends a statement, also in command syntax. The span includes the semicolon or comma but not the line break, including the CR of CRLF.
-- An ellipsis outside text continues the statement; the rest of its line is ignored and the ellipsis reads as one space.
-- `%{` and `%}` open and close a block comment only alone on their line. Block comments nest, and `%{` after code is a line comment.
+MATLAB's rules for where statements end, when a statement uses command syntax, and where a control header ends are stated in [LEXICAL_CASES.md](../resources/LEXICAL_CASES.md), each with the cases that show it. See [Lines and comments](../resources/LEXICAL_CASES.md#lines-and-comments), [Choosing command syntax](../resources/LEXICAL_CASES.md#choosing-command-syntax), [Command arguments](../resources/LEXICAL_CASES.md#command-arguments), and [Control headers](../resources/LEXICAL_CASES.md#control-headers).
 
-**Command syntax**
+omal records its reading of those rules in each statement:
 
-- Statements inside functions and control blocks, and at the top of a file, may use command syntax; statements directly inside `classdef`, `properties`, `methods`, and other class-level blocks may not.
-- A statement is a command when it starts with a name that is not a keyword, then white space, then text MATLAB does not read as an operator, assignment, or index. `q -1` and `disp a(b` are commands; `q - 1`, `q = 1`, and `q(1)` are not, whether or not `q` is a variable.
-- A line break or semicolon ends command arguments; a comma ends them only outside brackets; a single quote starts quoted text only outside brackets.
-
-**Control headers**
-
-- A control header is read on its own. A body on the same line without a separator is the next statement.
-- After `else`, `otherwise`, or `try`, the header is the keyword alone. After `catch`, one identifier alone names the exception; other text, as in `catch q(1)`, is the body. `spmd` takes an optional parenthesized list.
-- A `switch` value ends before `case` or `otherwise`; a `case` value runs to its separator.
-- In `if`, `elseif`, `while`, `for`, and `parfor` conditions:
-  - after an operand, a binary operator, member dot, transpose, `.'`, `:`, `==`, or `@` (as in `f@Super(obj)`) continues the condition;
-  - an identifier, number, quoted text, `[`, unary `~`, or `!` starts the body;
-  - after a name, a dynamic field `s.(f)`, or an index into one, a parenthesis or brace continues the condition (`if c{1}(2)`, `if x (1)`);
-  - after any other operand, a parenthesis, brace, or `@` starts the body (`if(1)(2)`, `if (true) @sin`);
-  - the parameter list of an anonymous function is not an operand, so its body continues the condition (`for f = @()42`).
-- A body touching its header, as in `if(true)x -1`, is attached. It cannot use command syntax, so `x -1` is a subtraction.
+- The span includes a terminating semicolon or comma but not the line break, including the CR of CRLF.
+- A control header is a statement of its own. A body on the same line without a separator is the next statement.
+- A body that touches its header, as in `if(true)x -1`, is `Attached`.
+- An `spmd` header takes an optional parenthesized list. No case records this, because `spmd` does not run without Parallel Computing Toolbox, so the probe cannot observe it.
 
 ## Tokens
 
@@ -113,12 +98,9 @@ White space has no token of its own, so neighboring tokens stay neighbors in the
 - The first token has `SpaceBefore` true only when the text starts with white space, a comment, or a continuation.
 - A `newline` token is itself the separation, so white space or a comment at the end of a line is not reported, and the result does not depend on the line ending.
 
-- A single quote is a transpose when it touches an identifier, number, closing bracket, quoted text, dot, or transpose (`a''` is two transposes). After white space it opens text, so `['a' '(']` holds two character vectors.
-- A keyword that starts a statement is not an operand, so `if'('` opens text; `end` inside an index is an operand, as in `a(end')`.
+Whether a quote is a transpose or opens text, what a dot belongs to, and where a number ends follow [Tokens in function syntax](../resources/LEXICAL_CASES.md#tokens-in-function-syntax). A number, with its exponent and suffix, is one `number` token.
+
 - In text given to `tokenizeText`, a statement starts at the start of the text, after a semicolon, comma, or line break outside brackets, and where a control header's body starts on its line, as in `if true if'a;b'`.
-- The parameter list of an anonymous function is not an operand, so `@()'a;b'` and `@ (x)'a;b'` hold text.
-- Numbers are tokens in MATLAB's form, including exponent signs, lowercase imaginary suffixes, and hexadecimal and binary literals with a type suffix in either case, as in `0xFFU16`.
-- After an integer's digits, the first dot is its decimal point even before a continuation; an exponent takes no decimal point, so in `1e+2...` the dots are a continuation.
 - A continuation and comments are white space, and a row break inside brackets is a `newline` token.
 - A line comment ends before its line break, which stays a `newline` token; a block comment includes the line break of its closing line.
 - Inside quoted text, a doubled quote is part of the text.
@@ -126,12 +108,7 @@ White space has no token of its own, so neighboring tokens stay neighbors in the
 
 **Command arguments**
 
-In a statement with `CommandStart` greater than 0, the text from `CommandStart` on is one `command-argument` token per argument, split as MATLAB splits the arguments it passes:
-
-- white space outside brackets and quoted text separates arguments, so `[1 2]` and `x(a b)` are one argument each;
-- a single quote outside brackets opens quoted text, which may join other characters (`'a b'c`); inside brackets a quote is an ordinary character;
-- a double quote is an ordinary character, so `"a b"` is two arguments;
-- a continuation returns the bracket depth to zero and ends the argument. In `Text` the continuation is one space after which `CodeOffsets` jumps to the next line, which is how `tokens` finds it.
+In a statement with `CommandStart` greater than 0, the text from `CommandStart` on is one `command-argument` token per argument, split where MATLAB splits the arguments it passes; see [Command arguments](../resources/LEXICAL_CASES.md#command-arguments). In `Text` a continuation is one space after which `CodeOffsets` jumps to the next line, which is how `tokens` finds the end of an argument there.
 
 A token keeps the argument as written, quotes included. It does not compute the character vector MATLAB passes.
 
