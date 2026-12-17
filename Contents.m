@@ -1,5 +1,5 @@
 % omal - A lexer for the MATLAB language
-% Version 1.0.0 11-Dec-2026
+% Version 1.1.0 17-Dec-2026
 %
 % Entry points
 %   omal                           - Entry points for the usual tasks.
